@@ -239,7 +239,7 @@ export default function App() {
         </div>
         <div className="controls">
           <label>TIMEFRAME<select value={tf} onChange={event => setTf(+event.target.value)}>
-            <option value="1">M1</option><option value="5">M5</option><option value="15">M15</option><option value="60">H1</option>
+            <option value="1">M1</option><option value="5">M5</option><option value="15">M15</option><option value="60">H1</option><option value="240">H4</option>
           </select></label>
           <button className="scan" disabled={busy || !selected.length} onClick={scan}>
             {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "SCANNING…" : "SCAN LIVE"}
