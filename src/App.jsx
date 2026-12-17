@@ -156,8 +156,8 @@ export default function App() {
           if (pending) {
             delete pendingRef.current[reqId];
             setResults(old => [
-              ...old.filter(item => item.symbol !== pending.symbol),
-              { ...pending, status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
+              ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
+              { ...pending, timeframeLabel: pending.timeframe === 240 ? "H4" : "H1", status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
             if (Object.keys(pendingRef.current).length === 0) {
               if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
@@ -210,7 +210,7 @@ export default function App() {
         heartbeatRef.current = null;
         if (!stopped) {
           const interrupted = Object.values(pendingRef.current);
-          if (interrupted.length) setResults(old => [...old, ...interrupted.map(item => ({ ...item, status: "CONNECTION LOST", direction: "WAIT", model: "Deriv feed", reason: "The live connection closed before candle history arrived. Reconnect and scan again." }))]);
+          if (interrupted.length) setResults(old => [...old, ...interrupted.map(item => ({ ...item, timeframeLabel: item.timeframe === 240 ? "H4" : "H1", status: "CONNECTION LOST", direction: "WAIT", model: "Deriv feed", reason: "The live connection closed before candle history arrived. Reconnect and scan again." }))]);
           pendingRef.current = {};
           if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
           scanTimeoutRef.current = null;
@@ -292,7 +292,7 @@ export default function App() {
       if (remaining.length) {
         setResults(old => [
           ...old,
-          ...remaining.map(item => ({ ...item, status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
+          ...remaining.map(item => ({ ...item, timeframeLabel: item.timeframe === 240 ? "H4" : "H1", status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
         ]);
         pendingRef.current = {};
       }
