@@ -10,10 +10,10 @@ const MARKETS = [
 
 // Deriv's documented unauthenticated public market-data WebSocket.
 const ENDPOINTS = [
-  // The scanner uses the classic ticks/ticks_history message schema.
-  "wss://ws.derivws.com/websockets/v3?app_id=1089",
-  // Public no-auth endpoint for the newer Options API.
-  "wss://api.derivws.com/trading/v1/options/ws/public"
+  // Current official public market-data endpoint; no app ID or login required.
+  "wss://api.derivws.com/trading/v1/options/ws/public",
+  // Legacy public endpoint retained as a compatibility fallback.
+  "wss://ws.derivws.com/websockets/v3?app_id=1089"
 ];
 
 const ENTRY_MODELS = [
@@ -247,7 +247,7 @@ export default function App() {
 
     const connect = () => {
       if (stopped) return;
-      setConnectionLabel("CONNECTING");
+      setConnectionLabel("CONNECTING · DERIV PUBLIC FEED " + (endpointIndexRef.current + 1) + "/2");
       let socket;
       let didOpen = false;
       try {
@@ -262,7 +262,7 @@ export default function App() {
 
       connectionTimerRef.current = setTimeout(() => {
         if (socket.readyState !== WebSocket.OPEN) {
-          setConnectionLabel("SWITCHING DERIV FEED");
+          setConnectionLabel("SWITCHING DERIV FEED · TIMEOUT");
           socket.close();
         }
       }, 10000);
