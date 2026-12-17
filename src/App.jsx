@@ -218,6 +218,7 @@ export default function App() {
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
   const [busy, setBusy] = useState(false);
+  const [scanIncomplete, setScanIncomplete] = useState(false);
   const [stamp, setStamp] = useState("");
   const [apiWarning, setApiWarning] = useState("");
   const [lastTickAt, setLastTickAt] = useState("");
@@ -272,12 +273,17 @@ export default function App() {
           const reqId = data.req_id;
           const pending = pendingRef.current[reqId];
           if (pending) {
+            setScanIncomplete(true);
             delete pendingRef.current[reqId];
             setResults(old => [
               ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
               { ...pending, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[pending.timeframe] || "—"), status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
             if (Object.keys(pendingRef.current).length === 0) {
+              const apaResults = apaEnabledRef.current ? scanSymbolsRef.current.flatMap(item =>
+                evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
+              ) : [];
+              if (apaResults.length) setResults(old => [...old, ...apaResults]);
               if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
               scanTimeoutRef.current = null;
               setBusy(false);
@@ -393,6 +399,7 @@ export default function App() {
     candleCacheRef.current = {};
     scanSymbolsRef.current = selected.map(symbol => ({ symbol, name: MARKETS.find(item => item[0] === symbol)?.[1] || symbol }));
     setBusy(true);
+    setScanIncomplete(false);
     setResults([]);
     setApiWarning("");
     setStamp(new Date().toLocaleTimeString());
@@ -433,6 +440,7 @@ export default function App() {
     scanTimeoutRef.current = setTimeout(() => {
       const remaining = Object.values(pendingRef.current);
       if (remaining.length) {
+        setScanIncomplete(true);
         setResults(old => [
           ...old,
           ...remaining.map(item => ({ ...item, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[item.timeframe] || "—"), status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the scan timeout. Check the feed and try again." }))
@@ -502,10 +510,10 @@ export default function App() {
           </button>
         </div>
         <div className="resultHead"><b>SCAN RESULTS · {results.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
-        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : "Weak, conflicting and incomplete patterns are hidden. Try another scan later."}</span></div> :
+        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : {scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Weak, conflicting and incomplete patterns are hidden. Try another scan later."}}</span></div> :
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
-            <small>{result.symbol} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
+            <small>{result.symbol} · {result.cycle ? result.cycle + " · " : ""}{result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <small>Model zone: {result.zone[0]} – {result.zone[1]}</small>}
