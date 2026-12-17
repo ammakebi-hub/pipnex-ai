@@ -67,6 +67,7 @@ export default function App() {
   const reconnectTimerRef = useRef(null);
   const heartbeatRef = useRef(null);
   const retryDelayRef = useRef(1500);
+  const scanTimeoutRef = useRef(null);
 
   useEffect(() => {
     let stopped = false;
@@ -90,7 +91,8 @@ export default function App() {
         retryDelayRef.current = 1500;
         setConnected(true);
         setConnectionLabel("LIVE DATA CONNECTED");
-        socket.send(JSON.stringify({ active_symbols: "brief", req_id: 1 }));
+        // Subscribe to live ticks for all supported markets; no account token is needed.
+        MARKETS.forEach(([symbol]) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1 })));
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ping: 1 }));
@@ -110,6 +112,11 @@ export default function App() {
               ...old.filter(item => item.symbol !== pending.symbol),
               { ...pending, status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
+            if (Object.keys(pendingRef.current).length === 0) {
+              if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
+              scanTimeoutRef.current = null;
+              setBusy(false);
+            }
           } else {
             setApiWarning(data.error.message || "A non-market-data request was rejected by Deriv.");
           }
@@ -135,6 +142,11 @@ export default function App() {
             ...old.filter(item => item.symbol !== pending.symbol),
             { ...pending, ...analysis, price: data.candles.at(-1)?.close }
           ]);
+          if (Object.keys(pendingRef.current).length === 0) {
+            if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
+            scanTimeoutRef.current = null;
+            setBusy(false);
+          }
         }
       };
 
@@ -172,6 +184,7 @@ export default function App() {
       stopped = true;
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (heartbeatRef.current) clearInterval(heartbeatRef.current);
+      if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
       reconnectTimerRef.current = null;
       heartbeatRef.current = null;
       if (socketRef.current) {
@@ -188,8 +201,11 @@ export default function App() {
       setResults([{ symbol: "Feed", name: "Deriv public data", status: "WAIT", direction: "WAIT", reason: "Live feed is not connected yet. The scanner will reconnect automatically; try again when the status says LIVE DATA CONNECTED." }]);
       return;
     }
+    if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
+    pendingRef.current = {};
     setBusy(true);
     setResults([]);
+    setApiWarning("");
     setStamp(new Date().toLocaleTimeString());
 
     selected.forEach(symbol => {
@@ -205,10 +221,20 @@ export default function App() {
         style: "candles",
         req_id: reqId
       }));
-      socket.send(JSON.stringify({ ticks: symbol, subscribe: 1 }));
     });
 
-    setTimeout(() => setBusy(false), 2500);
+    scanTimeoutRef.current = setTimeout(() => {
+      const remaining = Object.values(pendingRef.current);
+      if (remaining.length) {
+        setResults(old => [
+          ...old,
+          ...remaining.map(item => ({ ...item, status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
+        ]);
+        pendingRef.current = {};
+      }
+      setBusy(false);
+      scanTimeoutRef.current = null;
+    }, 15000);
   };
 
   const toggle = symbol => setSelected(old =>
