@@ -11,49 +11,95 @@ const MARKETS = [
 // Deriv's documented unauthenticated public market-data WebSocket.
 const ENDPOINT = "wss://api.derivws.com/trading/v1/options/ws/public";
 
-function inspect(candles) {
-  if (!candles || candles.length < 30) {
-    return { status: "WAIT", direction: "WAIT", model: "Structure scan", reason: "Waiting for sufficient candle history." };
+const ENTRY_MODELS = [
+  { id: "sweep", label: "Liquidity sweep" },
+  { id: "structure", label: "BOS / MSS" },
+  { id: "fvg", label: "Fair value gap" },
+  { id: "orderblock", label: "Order block" },
+  { id: "retest", label: "Break & retest" }
+];
+const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", reason });
+
+function detectLiquiditySweep(c) {
+  if (c.length < 25) return WAIT("Liquidity sweep", "Need at least 25 candles.");
+  const last = c.at(-1), prior = c.slice(-21, -1);
+  const high = Math.max(...prior.map(x => x.high)), low = Math.min(...prior.map(x => x.low));
+  if (last.low < low && last.close > low && last.close > last.open)
+    return { model: "Liquidity sweep", status: "SETUP FOUND", direction: "BUY", reason: "Latest candle swept the prior 20-candle low and closed back above it with a bullish body.", trigger: "Wait for bullish structure shift and retest.", invalidation: last.low };
+  if (last.high > high && last.close < high && last.close < last.open)
+    return { model: "Liquidity sweep", status: "SETUP FOUND", direction: "SELL", reason: "Latest candle swept the prior 20-candle high and closed back below it with a bearish body.", trigger: "Wait for bearish structure shift and retest.", invalidation: last.high };
+  return WAIT("Liquidity sweep", "No completed sweep-and-reclaim of the prior 20-candle range.");
+}
+
+function detectStructure(c) {
+  if (c.length < 25) return WAIT("BOS / MSS", "Need at least 25 candles.");
+  const last = c.at(-1), prior = c.slice(-10, -1);
+  const swingHigh = Math.max(...prior.map(x => x.high)), swingLow = Math.min(...prior.map(x => x.low));
+  if (last.close > swingHigh) return { model: "BOS / MSS", status: "SETUP FOUND", direction: "BUY", reason: "A candle closed above the recent 9-candle swing high (bullish structure break).", trigger: "Wait for a retest of the broken swing high.", invalidation: swingLow };
+  if (last.close < swingLow) return { model: "BOS / MSS", status: "SETUP FOUND", direction: "SELL", reason: "A candle closed below the recent 9-candle swing low (bearish structure break).", trigger: "Wait for a retest of the broken swing low.", invalidation: swingHigh };
+  return WAIT("BOS / MSS", "No candle close beyond the recent swing range.");
+}
+
+function detectFVG(c) {
+  if (c.length < 10) return WAIT("Fair value gap", "Need at least 10 candles.");
+  const recent = c.slice(-8);
+  for (let i = recent.length - 1; i >= 2; i--) {
+    const first = recent[i - 2], third = recent[i];
+    if (third.low > first.high) return { model: "Fair value gap", status: "SETUP FOUND", direction: "BUY", reason: "Bullish three-candle imbalance detected.", zone: [first.high, third.low], trigger: "Wait for price to return to the gap and show bullish rejection.", invalidation: first.high };
+    if (third.high < first.low) return { model: "Fair value gap", status: "SETUP FOUND", direction: "SELL", reason: "Bearish three-candle imbalance detected.", zone: [third.high, first.low], trigger: "Wait for price to return to the gap and show bearish rejection.", invalidation: first.low };
   }
-  const a = candles.slice(-30);
-  const last = a.at(-1);
-  const prev = a.at(-2);
-  const prior = a.slice(0, -3);
-  const hi = Math.max(...prior.map(x => x.high));
-  const lo = Math.min(...prior.map(x => x.low));
-  const bull = prev.low < lo && last.close > lo && last.close > last.open;
-  const bear = prev.high > hi && last.close < hi && last.close < last.open;
+  return WAIT("Fair value gap", "No recent three-candle imbalance detected.");
+}
 
-  if (bull) return {
-    status: "NOT YET VALID", direction: "BUY", model: "Liquidity sweep + bullish displacement",
-    reason: "Recent lows were swept and price closed back above the range. Wait for bullish MSS and a confirmed retest.",
-    trigger: "Bullish MSS followed by retest", invalidation: prev.low
-  };
-  if (bear) return {
-    status: "NOT YET VALID", direction: "SELL", model: "Liquidity sweep + bearish displacement",
-    reason: "Recent highs were swept and price closed back below the range. Wait for bearish MSS and a confirmed retest.",
-    trigger: "Bearish MSS followed by retest", invalidation: prev.high
-  };
+function detectOrderBlock(c) {
+  if (c.length < 15) return WAIT("Order block", "Need at least 15 candles.");
+  const recent = c.slice(-12);
+  for (let i = recent.length - 1; i >= 2; i--) {
+    const impulse = recent[i], base = recent.slice(Math.max(0, i - 5), i);
+    if (!base.length) continue;
+    const priorHigh = Math.max(...base.map(x => x.high)), priorLow = Math.min(...base.map(x => x.low));
+    if (impulse.close > priorHigh && impulse.close > impulse.open) {
+      const origin = [...base].reverse().find(x => x.close < x.open);
+      if (origin) return { model: "Order block", status: "SETUP FOUND", direction: "BUY", reason: "Bullish displacement broke the local range; the last bearish candle is a candidate order block.", zone: [origin.low, origin.high], trigger: "Wait for revisit and bullish rejection.", invalidation: origin.low };
+    }
+    if (impulse.close < priorLow && impulse.close < impulse.open) {
+      const origin = [...base].reverse().find(x => x.close > x.open);
+      if (origin) return { model: "Order block", status: "SETUP FOUND", direction: "SELL", reason: "Bearish displacement broke the local range; the last bullish candle is a candidate order block.", zone: [origin.low, origin.high], trigger: "Wait for revisit and bearish rejection.", invalidation: origin.high };
+    }
+  }
+  return WAIT("Order block", "No opposite candle followed by range-breaking displacement was found.");
+}
 
-  const sh = Math.max(...a.slice(-8, -2).map(x => x.high));
-  const sl = Math.min(...a.slice(-8, -2).map(x => x.low));
-  if (last.close > sh) return {
-    status: "NOT YET VALID", direction: "BUY", model: "Possible bullish MSS",
-    reason: "Price broke a recent local high. Retest and risk checks are still missing.",
-    trigger: "Retest with bullish confirmation", invalidation: sl
-  };
-  if (last.close < sl) return {
-    status: "NOT YET VALID", direction: "SELL", model: "Possible bearish MSS",
-    reason: "Price broke a recent local low. Retest and risk checks are still missing.",
-    trigger: "Retest with bearish confirmation", invalidation: sh
-  };
-  return { status: "NO OPPORTUNITY", direction: "WAIT", model: "No confirmed entry model", reason: "No qualifying liquidity sweep or structure break detected." };
+function detectRetest(c) {
+  if (c.length < 25) return WAIT("Break & retest", "Need at least 25 candles.");
+  const end = c.length - 1, retest = c[end];
+  for (let i = end - 1; i >= Math.max(12, end - 6); i--) {
+    const base = c.slice(Math.max(0, i - 8), i);
+    if (base.length < 5) continue;
+    const high = Math.max(...base.map(x => x.high)), low = Math.min(...base.map(x => x.low)), breakout = c[i];
+    if (breakout.close > high && retest.low <= high && retest.close > high && retest.close > retest.open)
+      return { model: "Break & retest", status: "SETUP FOUND", direction: "BUY", reason: "A prior candle broke above a local range; the latest candle retested and closed back above it.", trigger: "Confirm continuation on the next candle; avoid chasing.", invalidation: retest.low };
+    if (breakout.close < low && retest.high >= low && retest.close < low && retest.close < retest.open)
+      return { model: "Break & retest", status: "SETUP FOUND", direction: "SELL", reason: "A prior candle broke below a local range; the latest candle retested and closed back below it.", trigger: "Confirm continuation on the next candle; avoid chasing.", invalidation: retest.high };
+  }
+  return WAIT("Break & retest", "No recent breakout followed by a confirmed retest close.");
+}
+
+const MODEL_DETECTORS = { sweep: detectLiquiditySweep, structure: detectStructure, fvg: detectFVG, orderblock: detectOrderBlock, retest: detectRetest };
+function inspectModels(candles, enabledModels) {
+  return enabledModels.map(id => {
+    const definition = ENTRY_MODELS.find(item => item.id === id);
+    const detector = MODEL_DETECTORS[id];
+    const result = detector ? detector(candles) : WAIT(definition?.label || id, "Detector unavailable.");
+    return { ...result, modelId: id };
+  });
 }
 
 export default function App() {
   const [connected, setConnected] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
+  const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
   const [tf, setTf] = useState(5);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
@@ -139,10 +185,10 @@ export default function App() {
           const parsed = data.candles.map(c => ({
             open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close)
           }));
-          const analysis = inspect(parsed);
+          const analyses = inspectModels(parsed, pending.models);
           setResults(old => [
             ...old.filter(item => item.symbol !== pending.symbol),
-            { ...pending, ...analysis, price: data.candles.at(-1)?.close }
+            ...analyses.map(analysis => ({ ...pending, ...analysis, price: data.candles.at(-1)?.close }))
           ]);
           if (Object.keys(pendingRef.current).length === 0) {
             if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
@@ -205,6 +251,10 @@ export default function App() {
 
   const scan = () => {
     const socket = socketRef.current;
+    if (!enabledModels.length) {
+      setResults([{ symbol: "Models", name: "Entry model selection", status: "WAIT", direction: "WAIT", reason: "Enable at least one entry model before scanning." }]);
+      return;
+    }
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       setResults([{ symbol: "Feed", name: "Deriv public data", status: "WAIT", direction: "WAIT", reason: "Live feed is not connected yet. The scanner will reconnect automatically; try again when the status says LIVE DATA CONNECTED." }]);
       return;
@@ -219,7 +269,7 @@ export default function App() {
     selected.forEach(symbol => {
       const market = MARKETS.find(item => item[0] === symbol);
       const reqId = ++requestIdRef.current;
-      pendingRef.current[reqId] = { symbol, name: market ? market[1] : symbol };
+      pendingRef.current[reqId] = { symbol, name: market ? market[1] : symbol, models: [...enabledModels] };
       socket.send(JSON.stringify({
         ticks_history: symbol,
         adjust_start_time: 1,
@@ -271,6 +321,11 @@ export default function App() {
       <section className="panel">
         <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets and timeframe, then scan.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
+        <div className="modelPicker">
+          <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
+          <div className="modelOptions">{ENTRY_MODELS.map(model => <button type="button" key={model.id} className={enabledModels.includes(model.id) ? "modelChip active" : "modelChip"} onClick={() => setEnabledModels(old => old.includes(model.id) ? old.filter(id => id !== model.id) : [...old, model.id])}>{enabledModels.includes(model.id) ? "✓ " : "+ "}{model.label}</button>)}</div>
+          <p>Each model runs separately. Enable or disable any model without changing the others.</p>
+        </div>
         <div className="marketTools"><span>{selected.length} of {MARKETS.length} markets selected</span><div><button type="button" onClick={() => setSelected(MARKETS.map(([symbol]) => symbol))}>Select all</button><button type="button" onClick={() => setSelected([])}>Clear</button></div></div>
         <div className="markets">
           {MARKETS.map(market => <button className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} onClick={() => toggle(market[0])}>
@@ -288,12 +343,13 @@ export default function App() {
         </div>
         <div className="resultHead"><b>SCAN RESULTS · {results.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
         {!results.length ? <div className="empty"><Radar /><b>No scan results yet</b><span>Tap SCAN LIVE to analyse selected markets.</span></div> :
-          <div className="results">{results.map(result => <article className="result" key={result.symbol}>
+          <div className="results">{results.map((result, index) => <article className="result" key={result.symbol + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "VALID" ? "good" : result.status === "INVALID" ? "bad" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.model || "Market feed"}</small>
             <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
-            {result.invalidation && <small>Invalidation reference: {result.invalidation}</small>}
+            {result.zone && <small>Model zone: {result.zone[0]} – {result.zone[1]}</small>}
+            {result.invalidation !== undefined && <small>Invalidation reference: {result.invalidation}</small>}
           </article>)}</div>}
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. A real entry needs trigger, retest and risk checks.</span></div>
       </section>
