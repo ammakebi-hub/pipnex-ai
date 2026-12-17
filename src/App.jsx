@@ -100,7 +100,7 @@ export default function App() {
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
-  const [timeframes, setTimeframes] = useState([240, 60]);
+  const [timeframes, setTimeframes] = useState([1440, 240, 60, 30, 15, 5, 3]);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
   const [busy, setBusy] = useState(false);
@@ -157,7 +157,7 @@ export default function App() {
             delete pendingRef.current[reqId];
             setResults(old => [
               ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
-              { ...pending, timeframeLabel: pending.timeframe === 240 ? "H4" : "H1", status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
+              { ...pending, timeframeLabel: pending.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
             if (Object.keys(pendingRef.current).length === 0) {
               if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
@@ -188,7 +188,7 @@ export default function App() {
           const analyses = inspectModels(parsed, pending.models);
           setResults(old => [
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
-            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: pending.timeframe === 240 ? "H4" : "H1", price: data.candles.at(-1)?.close }))
+            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: pending.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), price: data.candles.at(-1)?.close }))
           ]);
           if (Object.keys(pendingRef.current).length === 0) {
             if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
@@ -210,7 +210,7 @@ export default function App() {
         heartbeatRef.current = null;
         if (!stopped) {
           const interrupted = Object.values(pendingRef.current);
-          if (interrupted.length) setResults(old => [...old, ...interrupted.map(item => ({ ...item, timeframeLabel: item.timeframe === 240 ? "H4" : "H1", status: "CONNECTION LOST", direction: "WAIT", model: "Deriv feed", reason: "The live connection closed before candle history arrived. Reconnect and scan again." }))]);
+          if (interrupted.length) setResults(old => [...old, ...interrupted.map(item => ({ ...item, timeframeLabel: item.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), status: "CONNECTION LOST", direction: "WAIT", model: "Deriv feed", reason: "The live connection closed before candle history arrived. Reconnect and scan again." }))]);
           pendingRef.current = {};
           if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
           scanTimeoutRef.current = null;
@@ -252,7 +252,7 @@ export default function App() {
   const scan = () => {
     const socket = socketRef.current;
     if (!timeframes.length) {
-      setResults([{ symbol: "Timeframes", name: "Timeframe selection", status: "WAIT", direction: "WAIT", reason: "Select H4, H1 or both before scanning." }]);
+      setResults([{ symbol: "Timeframes", name: "Timeframe selection", status: "WAIT", direction: "WAIT", reason: "Select one or more analysis timeframes before scanning." }]);
       return;
     }
     if (!enabledModels.length) {
@@ -292,7 +292,7 @@ export default function App() {
       if (remaining.length) {
         setResults(old => [
           ...old,
-          ...remaining.map(item => ({ ...item, timeframeLabel: item.timeframe === 240 ? "H4" : "H1", status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
+          ...remaining.map(item => ({ ...item, timeframeLabel: item.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
         ]);
         pendingRef.current = {};
       }
@@ -325,7 +325,7 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="head"><div><h2>Live opportunity scanner</h2><p>Scan H4 and H1 independently for higher-timeframe setups.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
+        <div className="head"><div><h2>Live opportunity scanner</h2><p>Scan D1, H4, H1, M30, M15, M5 and M3 independently.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
           <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
@@ -342,9 +342,9 @@ export default function App() {
         <div className="timeframePicker">
           <span>ANALYSIS TIMEFRAMES</span>
           <div>
-            {[{value:240,label:"H4"},{value:60,label:"H1"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
+            {[{value:1440,label:"D1"},{value:240,label:"H4"},{value:60,label:"H1"},{value:30,label:"M30"},{value:15,label:"M15"},{value:5,label:"M5"},{value:3,label:"M3"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
           </div>
-          <small>Each timeframe receives its own candle data and separate model results.</small>
+          <small>Each timeframe receives its own candle data and separate model results. Weekly and monthly candles still need local aggregation from D1.</small>
         </div>
         <div className="controls">
           <button className="scan" disabled={busy || !selected.length || !timeframes.length} onClick={scan}>
