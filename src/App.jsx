@@ -100,7 +100,7 @@ export default function App() {
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
-  const [tf, setTf] = useState(5);
+  const [timeframes, setTimeframes] = useState([240, 60]);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
   const [busy, setBusy] = useState(false);
@@ -187,8 +187,8 @@ export default function App() {
           }));
           const analyses = inspectModels(parsed, pending.models);
           setResults(old => [
-            ...old.filter(item => item.symbol !== pending.symbol),
-            ...analyses.map(analysis => ({ ...pending, ...analysis, price: data.candles.at(-1)?.close }))
+            ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
+            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: pending.timeframe === 240 ? "H4" : "H1", price: data.candles.at(-1)?.close }))
           ]);
           if (Object.keys(pendingRef.current).length === 0) {
             if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
@@ -251,6 +251,10 @@ export default function App() {
 
   const scan = () => {
     const socket = socketRef.current;
+    if (!timeframes.length) {
+      setResults([{ symbol: "Timeframes", name: "Timeframe selection", status: "WAIT", direction: "WAIT", reason: "Select H4, H1 or both before scanning." }]);
+      return;
+    }
     if (!enabledModels.length) {
       setResults([{ symbol: "Models", name: "Entry model selection", status: "WAIT", direction: "WAIT", reason: "Enable at least one entry model before scanning." }]);
       return;
@@ -268,17 +272,19 @@ export default function App() {
 
     selected.forEach(symbol => {
       const market = MARKETS.find(item => item[0] === symbol);
-      const reqId = ++requestIdRef.current;
-      pendingRef.current[reqId] = { symbol, name: market ? market[1] : symbol, models: [...enabledModels] };
-      socket.send(JSON.stringify({
-        ticks_history: symbol,
-        adjust_start_time: 1,
-        count: 100,
-        end: "latest",
-        granularity: tf * 60,
-        style: "candles",
-        req_id: reqId
-      }));
+      timeframes.forEach(timeframe => {
+        const reqId = ++requestIdRef.current;
+        pendingRef.current[reqId] = { symbol, name: market ? market[1] : symbol, models: [...enabledModels], timeframe };
+        socket.send(JSON.stringify({
+          ticks_history: symbol,
+          adjust_start_time: 1,
+          count: 150,
+          end: "latest",
+          granularity: timeframe * 60,
+          style: "candles",
+          req_id: reqId
+        }));
+      });
     });
 
     scanTimeoutRef.current = setTimeout(() => {
@@ -319,7 +325,7 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets and timeframe, then scan.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
+        <div className="head"><div><h2>Live opportunity scanner</h2><p>Scan H4 and H1 independently for higher-timeframe setups.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
           <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
@@ -333,19 +339,23 @@ export default function App() {
           </button>)}
         </div>
         <div className="feedMeta"><span><i className={connected ? "pulseDot" : "pulseDot muted"} /> {connected ? "Streaming live quotes" : "Waiting for feed"}</span><span>{lastTickAt ? "Last tick " + lastTickAt : "No tick received yet"}</span></div>
+        <div className="timeframePicker">
+          <span>ANALYSIS TIMEFRAMES</span>
+          <div>
+            {[{value:240,label:"H4"},{value:60,label:"H1"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
+          </div>
+          <small>Each timeframe receives its own candle data and separate model results.</small>
+        </div>
         <div className="controls">
-          <label>TIMEFRAME<select value={tf} onChange={event => setTf(+event.target.value)}>
-            <option value="1">M1</option><option value="5">M5</option><option value="15">M15</option><option value="60">H1</option><option value="240">H4</option>
-          </select></label>
-          <button className="scan" disabled={busy || !selected.length} onClick={scan}>
+          <button className="scan" disabled={busy || !selected.length || !timeframes.length} onClick={scan}>
             {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "SCANNING…" : "SCAN LIVE"}
           </button>
         </div>
         <div className="resultHead"><b>SCAN RESULTS · {results.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
         {!results.length ? <div className="empty"><Radar /><b>No scan results yet</b><span>Tap SCAN LIVE to analyse selected markets.</span></div> :
-          <div className="results">{results.map((result, index) => <article className="result" key={result.symbol + "-" + (result.modelId || index)}>
+          <div className="results">{results.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "VALID" ? "good" : result.status === "INVALID" ? "bad" : "wait"}>{result.status}</strong></div>
-            <small>{result.symbol} · {result.model || "Market feed"}</small>
+            <small>{result.symbol} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <small>Model zone: {result.zone[0]} – {result.zone[1]}</small>}
