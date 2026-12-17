@@ -66,10 +66,8 @@ export default function App() {
   const reconnectTimerRef = useRef(null);
   const heartbeatRef = useRef(null);
   const retryDelayRef = useRef(1500);
-  const mountedRef = useRef(false);
 
   useEffect(() => {
-    mountedRef.current = true;
     let stopped = false;
 
     const connect = () => {
@@ -91,7 +89,7 @@ export default function App() {
         retryDelayRef.current = 1500;
         setConnected(true);
         setConnectionLabel("LIVE DATA CONNECTED");
-        socket.send(JSON.stringify({ active_symbols: "brief", product_type: "basic", req_id: 1 }));
+        socket.send(JSON.stringify({ active_symbols: "brief", req_id: 1 }));
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ping: 1 }));
@@ -168,7 +166,6 @@ export default function App() {
 
     return () => {
       stopped = true;
-      mountedRef.current = false;
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (heartbeatRef.current) clearInterval(heartbeatRef.current);
       reconnectTimerRef.current = null;
