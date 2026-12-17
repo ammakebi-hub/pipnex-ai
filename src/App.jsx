@@ -485,6 +485,11 @@ export default function App() {
         </div>
         <div className="feedMeta"><span><i className={connected ? "pulseDot" : "pulseDot muted"} /> {connected ? "Streaming live quotes" : "Waiting for feed"}</span><span>{lastTickAt ? "Last tick " + lastTickAt : "No tick received yet"}</span></div>
         <div className="timeframePicker">
+          <span>APA TOP-DOWN CYCLES</span>
+          <div><button type="button" className={apaEnabled ? "timeChip active" : "timeChip"} onClick={() => setApaEnabled(value => !value)}>{apaEnabled ? "✓ APA CYCLES ON" : "+ APA CYCLES OFF"}</button></div>
+          <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M3 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
+        </div>
+        <div className="timeframePicker">
           <span>ANALYSIS TIMEFRAMES</span>
           <div>
             {[{value:43200,label:"MN1"},{value:10080,label:"W1"},{value:1440,label:"D1"},{value:240,label:"H4"},{value:60,label:"H1"},{value:30,label:"M30"},{value:15,label:"M15"},{value:5,label:"M5"},{value:3,label:"M3"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
