@@ -91,7 +91,7 @@ export default function App() {
         if (stopped) return socket.close();
         retryDelayRef.current = 1500;
         setConnected(true);
-        setConnectionLabel("LIVE DATA CONNECTED");
+        setConnectionLabel("CONNECTED · WAITING FOR TICKS");
         // Subscribe to live ticks for all supported markets; no account token is needed.
         MARKETS.forEach(([symbol]) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1 })));
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
@@ -163,6 +163,12 @@ export default function App() {
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = null;
         if (!stopped) {
+          const interrupted = Object.values(pendingRef.current);
+          if (interrupted.length) setResults(old => [...old, ...interrupted.map(item => ({ ...item, status: "CONNECTION LOST", direction: "WAIT", model: "Deriv feed", reason: "The live connection closed before candle history arrived. Reconnect and scan again." }))]);
+          pendingRef.current = {};
+          if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
+          scanTimeoutRef.current = null;
+          setBusy(false);
           setConnected(false);
           setConnectionLabel("RECONNECTING");
           scheduleReconnect();
