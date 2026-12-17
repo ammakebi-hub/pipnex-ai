@@ -9,7 +9,12 @@ const MARKETS = [
 ];
 
 // Deriv's documented unauthenticated public market-data WebSocket.
-const ENDPOINT = "wss://api.derivws.com/trading/v1/options/ws/public";
+const ENDPOINTS = [
+  // The scanner uses the classic ticks/ticks_history message schema.
+  "wss://ws.derivws.com/websockets/v3?app_id=1089",
+  // Public no-auth endpoint for the newer Options API.
+  "wss://api.derivws.com/trading/v1/options/ws/public"
+];
 
 const ENTRY_MODELS = [
   { id: "sweep", label: "Liquidity sweep" },
@@ -227,6 +232,8 @@ export default function App() {
   const pendingRef = useRef({});
   const requestIdRef = useRef(10);
   const reconnectTimerRef = useRef(null);
+  const connectionTimerRef = useRef(null);
+  const endpointIndexRef = useRef(0);
   const heartbeatRef = useRef(null);
   const retryDelayRef = useRef(1500);
   const scanTimeoutRef = useRef(null);
@@ -243,7 +250,7 @@ export default function App() {
       setConnectionLabel("CONNECTING");
       let socket;
       try {
-        socket = new WebSocket(ENDPOINT);
+        socket = new WebSocket(ENDPOINTS[endpointIndexRef.current]);
         socketRef.current = socket;
       } catch (error) {
         setConnected(false);
@@ -252,7 +259,17 @@ export default function App() {
         return;
       }
 
+      connectionTimerRef.current = setTimeout(() => {
+        if (socket.readyState !== WebSocket.OPEN) {
+          endpointIndexRef.current = (endpointIndexRef.current + 1) % ENDPOINTS.length;
+          setConnectionLabel("SWITCHING DERIV FEED");
+          socket.close();
+        }
+      }, 10000);
+
       socket.onopen = () => {
+        if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
+        connectionTimerRef.current = null;
         if (stopped) return socket.close();
         retryDelayRef.current = 1500;
         setConnected(true);
@@ -332,11 +349,13 @@ export default function App() {
       socket.onerror = () => {
         if (!stopped) {
           setConnected(false);
-          setConnectionLabel("CONNECTION ERROR");
+          setConnectionLabel("RETRYING DERIV FEED");
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = event => {
+        if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
+        connectionTimerRef.current = null;
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = null;
         if (!stopped) {
@@ -347,7 +366,7 @@ export default function App() {
           scanTimeoutRef.current = null;
           setBusy(false);
           setConnected(false);
-          setConnectionLabel("RECONNECTING");
+          setConnectionLabel("RECONNECTING · CODE " + (event.code || "—"));
           scheduleReconnect();
         }
       };
@@ -370,7 +389,9 @@ export default function App() {
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (heartbeatRef.current) clearInterval(heartbeatRef.current);
       if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
+      if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
       reconnectTimerRef.current = null;
+      connectionTimerRef.current = null;
       heartbeatRef.current = null;
       if (socketRef.current) {
         socketRef.current.onclose = null;
