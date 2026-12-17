@@ -53,13 +53,14 @@ function inspect(candles) {
 export default function App() {
   const [connected, setConnected] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
-  const [selected, setSelected] = useState(["R_10", "R_25", "R_50", "R_75", "R_100"]);
+  const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
   const [tf, setTf] = useState(5);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
   const [busy, setBusy] = useState(false);
   const [stamp, setStamp] = useState("");
   const [apiWarning, setApiWarning] = useState("");
+  const [lastTickAt, setLastTickAt] = useState("");
   const [pics, setPics] = useState([]);
   const socketRef = useRef(null);
   const pendingRef = useRef({});
@@ -127,6 +128,7 @@ export default function App() {
           setConnected(true);
           setConnectionLabel("LIVE DATA CONNECTED");
           setTicks(old => ({ ...old, [data.tick.symbol]: data.tick.quote }));
+          setLastTickAt(new Date().toLocaleTimeString());
         }
 
         if (data.msg_type === "candles" && Array.isArray(data.candles)) {
@@ -263,11 +265,13 @@ export default function App() {
       <section className="panel">
         <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets and timeframe, then scan.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
+        <div className="marketTools"><span>{selected.length} of {MARKETS.length} markets selected</span><div><button type="button" onClick={() => setSelected(MARKETS.map(([symbol]) => symbol))}>Select all</button><button type="button" onClick={() => setSelected([])}>Clear</button></div></div>
         <div className="markets">
           {MARKETS.map(market => <button className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} onClick={() => toggle(market[0])}>
             <span>{market[1]}</span><b>{ticks[market[0]] ?? "—"}</b>
           </button>)}
         </div>
+        <div className="feedMeta"><span><i className={connected ? "pulseDot" : "pulseDot muted"} /> {connected ? "Streaming live quotes" : "Waiting for feed"}</span><span>{lastTickAt ? "Last tick " + lastTickAt : "No tick received yet"}</span></div>
         <div className="controls">
           <label>TIMEFRAME<select value={tf} onChange={event => setTf(+event.target.value)}>
             <option value="1">M1</option><option value="5">M5</option><option value="15">M15</option><option value="60">H1</option><option value="240">H4</option>
