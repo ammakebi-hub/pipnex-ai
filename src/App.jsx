@@ -20,6 +20,119 @@ const ENTRY_MODELS = [
 ];
 const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", reason });
 
+const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 30: "M30", 15: "M15", 5: "M5", 3: "M3" };
+const APA_MODULES = [
+  { id: "apa-shift", label: "Shift Entry" },
+  { id: "apa-flip1", label: "Flip Entry Type 1" },
+  { id: "apa-flip2", label: "Flip Entry Type 2" },
+  { id: "apa-liquidity", label: "Liquidity Engineering" },
+  { id: "apa-fta", label: "FTA Entry" }
+];
+
+function aggregateCandles(candles, period) {
+  const groups = new Map();
+  for (const candle of candles) {
+    if (!Number.isFinite(candle.epoch)) continue;
+    const date = new Date(candle.epoch * 1000);
+    let key;
+    if (period === 10080) {
+      const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+      const weekday = (day.getUTCDay() + 6) % 7;
+      day.setUTCDate(day.getUTCDate() - weekday);
+      key = Math.floor(day.getTime() / 1000);
+    } else {
+      key = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000;
+    }
+    const current = groups.get(key);
+    if (!current) groups.set(key, { epoch: key, open: candle.open, high: candle.high, low: candle.low, close: candle.close });
+    else {
+      current.high = Math.max(current.high, candle.high);
+      current.low = Math.min(current.low, candle.low);
+      current.close = candle.close;
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.epoch - b.epoch);
+}
+
+function directionalBias(candles) {
+  if (!candles || candles.length < 12) return null;
+  const recent = candles.slice(-12), last = recent.at(-1);
+  const prior = recent.slice(0, -1);
+  const high = Math.max(...prior.map(c => c.high)), low = Math.min(...prior.map(c => c.low));
+  if (last.close > high && last.close > last.open) return "BUY";
+  if (last.close < low && last.close < last.open) return "SELL";
+  const first = recent[0];
+  if (last.close > first.close && last.close > last.open) return "BUY";
+  if (last.close < first.close && last.close < last.open) return "SELL";
+  return null;
+}
+
+function apaModuleSignal(id, candles) {
+  if (!candles || candles.length < 25) return null;
+  const last = candles.at(-1), previous = candles.slice(-21, -1);
+  const high = Math.max(...previous.map(c => c.high));
+  const low = Math.min(...previous.map(c => c.low));
+  const body = Math.abs(last.close - last.open);
+  const range = Math.max(last.high - last.low, Number.EPSILON);
+  if (id === "apa-shift") {
+    if (last.close > high && last.close > last.open) return { direction: "BUY", reason: "Bullish close beyond the recent range indicates a possible shift." };
+    if (last.close < low && last.close < last.open) return { direction: "SELL", reason: "Bearish close beyond the recent range indicates a possible shift." };
+  }
+  if (id === "apa-flip1") {
+    const prior = candles.at(-2);
+    if (prior.close < prior.open && last.close > prior.high && last.close > last.open) return { direction: "BUY", reason: "Bullish candle reclaimed the prior bearish candle high." };
+    if (prior.close > prior.open && last.close < prior.low && last.close < last.open) return { direction: "SELL", reason: "Bearish candle reclaimed the prior bullish candle low." };
+  }
+  if (id === "apa-flip2") {
+    const pivot = candles.slice(-9, -2);
+    const pivotHigh = Math.max(...pivot.map(c => c.high)), pivotLow = Math.min(...pivot.map(c => c.low));
+    if (last.low <= pivotHigh && last.close > pivotHigh && last.close > last.open) return { direction: "BUY", reason: "Price retested and closed back above a recent breakout level." };
+    if (last.high >= pivotLow && last.close < pivotLow && last.close < last.open) return { direction: "SELL", reason: "Price retested and closed back below a recent breakdown level." };
+  }
+  if (id === "apa-liquidity") {
+    if (last.low < low && last.close > low && last.close > last.open && body / range > 0.35) return { direction: "BUY", reason: "Sell-side liquidity sweep and bullish reclaim detected." };
+    if (last.high > high && last.close < high && last.close < last.open && body / range > 0.35) return { direction: "SELL", reason: "Buy-side liquidity sweep and bearish reclaim detected." };
+  }
+  if (id === "apa-fta") {
+    const prior = candles.at(-2);
+    if (last.close > last.open && last.close > prior.high && last.low <= prior.high) return { direction: "BUY", reason: "Bullish rejection and close through the prior candle high." };
+    if (last.close < last.open && last.close < prior.low && last.high >= prior.low) return { direction: "SELL", reason: "Bearish rejection and close through the prior candle low." };
+  }
+  return null;
+}
+
+function evaluateApaCycles(candleMap, symbol, name) {
+  const output = [];
+  const cycles = [
+    { id: "weekly", label: "APA Weekly Cycle", biasTf: 10080, contextTf: 240, midTf: 30, entryTf: 5, finalTf: 3, fta: [1440, 60] },
+    { id: "monthly", label: "APA Monthly Cycle", biasTf: 43200, contextTf: 1440, midTf: 60, entryTf: 15, finalTf: 3, fta: [10080, 240] }
+  ];
+  for (const cycle of cycles) {
+    const bias = directionalBias(candleMap[cycle.biasTf]);
+    const context = directionalBias(candleMap[cycle.contextTf]);
+    const mid = directionalBias(candleMap[cycle.midTf]);
+    const entry = candleMap[cycle.entryTf];
+    const final = candleMap[cycle.finalTf];
+    const ftaConflict = cycle.fta.some(tf => {
+      const ftaBias = directionalBias(candleMap[tf]);
+      return ftaBias && bias && ftaBias !== bias;
+    });
+    if (!bias || context !== bias || mid !== bias || ftaConflict || !entry || !final) continue;
+    for (const module of APA_MODULES) {
+      const signal = apaModuleSignal(module.id, module.id === "apa-fta" ? entry : final);
+      if (!signal || signal.direction !== bias) continue;
+      output.push({
+        symbol, name, model: module.label, modelId: module.id, cycle: cycle.label,
+        timeframeLabel: TF_LABEL[cycle.finalTf], direction: bias, status: "STRONG CANDIDATE",
+        reason: signal.reason + " Higher-timeframe cycle, context and intermediate direction agree; no opposing FTA bias was detected.",
+        trigger: "Wait for the next candle to confirm continuation. This is an analysis candidate, not an automatic entry.",
+        price: final.at(-1)?.close
+      });
+    }
+  }
+  return output;
+}
+
 function detectLiquiditySweep(c) {
   if (c.length < 25) return WAIT("Liquidity sweep", "Need at least 25 candles.");
   const last = c.at(-1), prior = c.slice(-21, -1);
@@ -100,7 +213,8 @@ export default function App() {
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
-  const [timeframes, setTimeframes] = useState([1440, 240, 60, 30, 15, 5, 3]);
+  const [timeframes, setTimeframes] = useState([43200, 10080, 1440, 240, 60, 30, 15, 5, 3]);
+  const [apaEnabled, setApaEnabled] = useState(true);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
   const [busy, setBusy] = useState(false);
@@ -115,6 +229,8 @@ export default function App() {
   const heartbeatRef = useRef(null);
   const retryDelayRef = useRef(1500);
   const scanTimeoutRef = useRef(null);
+  const candleCacheRef = useRef({});
+  const scanSymbolsRef = useRef([]);
 
   useEffect(() => {
     let stopped = false;
@@ -183,14 +299,21 @@ export default function App() {
           if (!pending) return;
           delete pendingRef.current[data.req_id];
           const parsed = data.candles.map(c => ({
-            open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close)
+            epoch: Number(c.epoch), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close)
           }));
-          const analyses = inspectModels(parsed, pending.models);
+          const normalized = pending.aggregatePeriod ? aggregateCandles(parsed, pending.aggregatePeriod) : parsed;
+          if (!candleCacheRef.current[pending.symbol]) candleCacheRef.current[pending.symbol] = {};
+          candleCacheRef.current[pending.symbol][pending.timeframe] = normalized;
+          const analyses = pending.runSmc ? inspectModels(normalized, pending.models).filter(item => item.status === "SETUP FOUND") : [];
           setResults(old => [
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
-            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[pending.timeframe] || "—"), price: data.candles.at(-1)?.close }))
+            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: data.candles.at(-1)?.close }))
           ]);
           if (Object.keys(pendingRef.current).length === 0) {
+            const apaResults = apaEnabled ? scanSymbolsRef.current.flatMap(item =>
+              evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
+            ) : [];
+            if (apaResults.length) setResults(old => [...old, ...apaResults]);
             if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
             scanTimeoutRef.current = null;
             setBusy(false);
@@ -265,6 +388,8 @@ export default function App() {
     }
     if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
     pendingRef.current = {};
+    candleCacheRef.current = {};
+    scanSymbolsRef.current = selected.map(symbol => ({ symbol, name: MARKETS.find(item => item[0] === symbol)?.[1] || symbol }));
     setBusy(true);
     setResults([]);
     setApiWarning("");
@@ -275,7 +400,13 @@ export default function App() {
       const market = MARKETS.find(item => item[0] === symbol);
       timeframes.forEach(timeframe => {
         const reqId = ++requestIdRef.current;
-        const request = { symbol, name: market ? market[1] : symbol, models: [...enabledModels], timeframe, reqId };
+        const synthetic = timeframe === 10080 || timeframe === 43200;
+        const sourceTimeframe = synthetic ? 1440 : timeframe;
+        const request = {
+          symbol, name: market ? market[1] : symbol, models: [...enabledModels],
+          timeframe, sourceTimeframe, aggregatePeriod: synthetic ? timeframe : null,
+          runSmc: !synthetic, reqId
+        };
         pendingRef.current[reqId] = request;
         requests.push(request);
       });
@@ -285,9 +416,9 @@ export default function App() {
       socket.send(JSON.stringify({
         ticks_history: request.symbol,
         adjust_start_time: 1,
-        count: request.timeframe === 1440 ? 400 : 150,
+        count: request.sourceTimeframe === 1440 ? 600 : 150,
         end: "latest",
-        granularity: request.timeframe * 60,
+        granularity: request.sourceTimeframe * 60,
         style: "candles",
         req_id: request.reqId
       }));
@@ -331,7 +462,7 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="head"><div><h2>Live opportunity scanner</h2><p>Scan D1, H4, H1, M30, M15, M5 and M3 independently.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
+        <div className="head"><div><h2>Live opportunity scanner</h2><p>One scan checks both APA cycles and the selected SMC models.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
           <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
@@ -348,19 +479,19 @@ export default function App() {
         <div className="timeframePicker">
           <span>ANALYSIS TIMEFRAMES</span>
           <div>
-            {[{value:1440,label:"D1"},{value:240,label:"H4"},{value:60,label:"H1"},{value:30,label:"M30"},{value:15,label:"M15"},{value:5,label:"M5"},{value:3,label:"M3"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
+            {[{value:43200,label:"MN1"},{value:10080,label:"W1"},{value:1440,label:"D1"},{value:240,label:"H4"},{value:60,label:"H1"},{value:30,label:"M30"},{value:15,label:"M15"},{value:5,label:"M5"},{value:3,label:"M3"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
           </div>
-          <small>Each timeframe receives its own candle data and separate model results. Weekly and monthly candles still need local aggregation from D1.</small>
+          <small>Weekly and monthly candles are aggregated from daily candle history. SMC models run on selected native timeframes.</small>
         </div>
         <div className="controls">
           <button className="scan" disabled={busy || !selected.length || !timeframes.length} onClick={scan}>
-            {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "SCANNING…" : "SCAN LIVE"}
+            {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "SCANNING…" : "SCAN ALL"}
           </button>
         </div>
         <div className="resultHead"><b>SCAN RESULTS · {results.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
-        {!results.length ? <div className="empty"><Radar /><b>No scan results yet</b><span>Tap SCAN LIVE to analyse selected markets.</span></div> :
-          <div className="results">{results.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.modelId || index)}>
-            <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "VALID" ? "good" : result.status === "INVALID" ? "bad" : "wait"}>{result.status}</strong></div>
+        {!results.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : "Weak, conflicting and incomplete patterns are hidden. Try another scan later."}</span></div> :
+          <div className="results">{results.filter(result => result.status === "SETUP FOUND" || result.status === "STRONG CANDIDATE").map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.modelId || index)}>
+            <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
