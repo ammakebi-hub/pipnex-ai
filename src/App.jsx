@@ -270,35 +270,41 @@ export default function App() {
     setApiWarning("");
     setStamp(new Date().toLocaleTimeString());
 
+    const requests = [];
     selected.forEach(symbol => {
       const market = MARKETS.find(item => item[0] === symbol);
       timeframes.forEach(timeframe => {
         const reqId = ++requestIdRef.current;
-        pendingRef.current[reqId] = { symbol, name: market ? market[1] : symbol, models: [...enabledModels], timeframe };
-        socket.send(JSON.stringify({
-          ticks_history: symbol,
-          adjust_start_time: 1,
-          count: 150,
-          end: "latest",
-          granularity: timeframe * 60,
-          style: "candles",
-          req_id: reqId
-        }));
+        const request = { symbol, name: market ? market[1] : symbol, models: [...enabledModels], timeframe, reqId };
+        pendingRef.current[reqId] = request;
+        requests.push(request);
       });
     });
+    requests.forEach((request, index) => setTimeout(() => {
+      if (socket.readyState !== WebSocket.OPEN || !pendingRef.current[request.reqId]) return;
+      socket.send(JSON.stringify({
+        ticks_history: request.symbol,
+        adjust_start_time: 1,
+        count: request.timeframe === 1440 ? 400 : 150,
+        end: "latest",
+        granularity: request.timeframe * 60,
+        style: "candles",
+        req_id: request.reqId
+      }));
+    }, index * 120));
 
     scanTimeoutRef.current = setTimeout(() => {
       const remaining = Object.values(pendingRef.current);
       if (remaining.length) {
         setResults(old => [
           ...old,
-          ...remaining.map(item => ({ ...item, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[item.timeframe] || "—"), status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
+          ...remaining.map(item => ({ ...item, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[item.timeframe] || "—"), status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the scan timeout. Check the feed and try again." }))
         ]);
         pendingRef.current = {};
       }
       setBusy(false);
       scanTimeoutRef.current = null;
-    }, 15000);
+    }, Math.max(45000, requests.length * 120 + 15000));
   };
 
   const toggle = symbol => setSelected(old =>
