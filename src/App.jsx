@@ -10,10 +10,10 @@ const MARKETS = [
 
 // Deriv's documented unauthenticated public market-data WebSocket.
 const ENDPOINTS = [
-  // Classic public market-data WebSocket: supports ticks and ticks_history used below.
-  "wss://ws.derivws.com/websockets/v3?app_id=1089",
-  // Keep the newer public endpoint as a fallback only; it uses a different API protocol.
-  "wss://api.derivws.com/trading/v1/options/ws/public"
+  // Deriv's current documented public market-data endpoint.
+  "wss://api.derivws.com/trading/v1/options/ws/public",
+  // Legacy public WebSocket retained as a fallback.
+  "wss://ws.derivws.com/websockets/v3?app_id=1089"
 ];
 
 const ENTRY_MODELS = [
@@ -274,7 +274,16 @@ export default function App() {
         if (stopped) return socket.close();
         retryDelayRef.current = 1500;
         setConnected(true);
-        setConnectionLabel("CONNECTED · WAITING FOR TICKS");
+        setConnectionLabel("CONNECTED · CHECKING DERIV API");
+        // A successful WebSocket handshake is not enough: require a Deriv API reply.
+        connectionTimerRef.current = setTimeout(() => {
+          if (socket.readyState === WebSocket.OPEN && socket === socketRef.current) {
+            setConnected(false);
+            setConnectionLabel("NO API RESPONSE · SWITCHING FEED");
+            socket.close();
+          }
+        }, 8000);
+        socket.send(JSON.stringify({ ping: 1, req_id: 1 }));
         // Subscribe to live ticks for all supported markets; no account token is needed.
         MARKETS.forEach(([symbol]) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1 })));
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
@@ -284,8 +293,13 @@ export default function App() {
       };
 
       socket.onmessage = event => {
+        if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
+        connectionTimerRef.current = null;
         let data;
-        try { data = JSON.parse(event.data); } catch { return; }
+        try { data = JSON.parse(event.data); } catch {
+          setApiWarning("Deriv returned a message that was not valid JSON.");
+          return;
+        }
 
         if (data.error) {
           const reqId = data.req_id;
@@ -355,7 +369,8 @@ export default function App() {
       };
 
       socket.onclose = event => {
-        if (!didOpen) endpointIndexRef.current = (endpointIndexRef.current + 1) % ENDPOINTS.length;
+        // Rotate after every close: an open handshake alone does not prove the feed works.
+        endpointIndexRef.current = (endpointIndexRef.current + 1) % ENDPOINTS.length;
         if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
         connectionTimerRef.current = null;
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
