@@ -249,6 +249,7 @@ export default function App() {
       if (stopped) return;
       setConnectionLabel("CONNECTING");
       let socket;
+      let didOpen = false;
       try {
         socket = new WebSocket(ENDPOINTS[endpointIndexRef.current]);
         socketRef.current = socket;
@@ -261,7 +262,6 @@ export default function App() {
 
       connectionTimerRef.current = setTimeout(() => {
         if (socket.readyState !== WebSocket.OPEN) {
-          endpointIndexRef.current = (endpointIndexRef.current + 1) % ENDPOINTS.length;
           setConnectionLabel("SWITCHING DERIV FEED");
           socket.close();
         }
@@ -270,6 +270,7 @@ export default function App() {
       socket.onopen = () => {
         if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
         connectionTimerRef.current = null;
+        didOpen = true;
         if (stopped) return socket.close();
         retryDelayRef.current = 1500;
         setConnected(true);
@@ -354,6 +355,7 @@ export default function App() {
       };
 
       socket.onclose = event => {
+        if (!didOpen) endpointIndexRef.current = (endpointIndexRef.current + 1) % ENDPOINTS.length;
         if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
         connectionTimerRef.current = null;
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
