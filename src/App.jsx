@@ -10,10 +10,10 @@ const MARKETS = [
 
 // Deriv's documented unauthenticated public market-data WebSocket.
 const ENDPOINTS = [
-  // Current official public market-data endpoint; no app ID or login required.
-  "wss://api.derivws.com/trading/v1/options/ws/public",
-  // Legacy public endpoint retained as a compatibility fallback.
-  "wss://ws.derivws.com/websockets/v3?app_id=1089"
+  // Classic public market-data WebSocket: supports ticks and ticks_history used below.
+  "wss://ws.derivws.com/websockets/v3?app_id=1089",
+  // Keep the newer public endpoint as a fallback only; it uses a different API protocol.
+  "wss://api.derivws.com/trading/v1/options/ws/public"
 ];
 
 const ENTRY_MODELS = [
