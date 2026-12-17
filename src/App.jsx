@@ -231,6 +231,8 @@ export default function App() {
   const scanTimeoutRef = useRef(null);
   const candleCacheRef = useRef({});
   const scanSymbolsRef = useRef([]);
+  const apaEnabledRef = useRef(apaEnabled);
+  apaEnabledRef.current = apaEnabled;
 
   useEffect(() => {
     let stopped = false;
@@ -310,7 +312,7 @@ export default function App() {
             ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: data.candles.at(-1)?.close }))
           ]);
           if (Object.keys(pendingRef.current).length === 0) {
-            const apaResults = apaEnabled ? scanSymbolsRef.current.flatMap(item =>
+            const apaResults = apaEnabledRef.current ? scanSymbolsRef.current.flatMap(item =>
               evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
             ) : [];
             if (apaResults.length) setResults(old => [...old, ...apaResults]);
@@ -396,9 +398,13 @@ export default function App() {
     setStamp(new Date().toLocaleTimeString());
 
     const requests = [];
+    const requiredApaTimeframes = apaEnabled
+      ? [43200, 10080, 1440, 240, 60, 30, 15, 5, 3]
+      : [];
+    const requestedTimeframes = [...new Set([...timeframes, ...requiredApaTimeframes])];
     selected.forEach(symbol => {
       const market = MARKETS.find(item => item[0] === symbol);
-      timeframes.forEach(timeframe => {
+      requestedTimeframes.forEach(timeframe => {
         const reqId = ++requestIdRef.current;
         const synthetic = timeframe === 10080 || timeframe === 43200;
         const sourceTimeframe = synthetic ? 1440 : timeframe;
@@ -441,6 +447,8 @@ export default function App() {
   const toggle = symbol => setSelected(old =>
     old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]
   );
+
+  const visibleResults = results.filter(result => result.status === "SETUP FOUND" || result.status === "STRONG CANDIDATE");
 
   const upload = event => setPics(Array.from(event.target.files || []).slice(0, 2).map(file => ({
     name: file.name, url: URL.createObjectURL(file)
@@ -489,8 +497,8 @@ export default function App() {
           </button>
         </div>
         <div className="resultHead"><b>SCAN RESULTS · {results.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
-        {!results.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : "Weak, conflicting and incomplete patterns are hidden. Try another scan later."}</span></div> :
-          <div className="results">{results.filter(result => result.status === "SETUP FOUND" || result.status === "STRONG CANDIDATE").map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.modelId || index)}>
+        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : "Weak, conflicting and incomplete patterns are hidden. Try another scan later."}</span></div> :
+          <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
