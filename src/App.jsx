@@ -157,7 +157,7 @@ export default function App() {
             delete pendingRef.current[reqId];
             setResults(old => [
               ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
-              { ...pending, timeframeLabel: pending.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
+              { ...pending, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[pending.timeframe] || "—"), status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
             if (Object.keys(pendingRef.current).length === 0) {
               if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
@@ -188,7 +188,7 @@ export default function App() {
           const analyses = inspectModels(parsed, pending.models);
           setResults(old => [
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
-            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: pending.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), price: data.candles.at(-1)?.close }))
+            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[pending.timeframe] || "—"), price: data.candles.at(-1)?.close }))
           ]);
           if (Object.keys(pendingRef.current).length === 0) {
             if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
@@ -210,7 +210,7 @@ export default function App() {
         heartbeatRef.current = null;
         if (!stopped) {
           const interrupted = Object.values(pendingRef.current);
-          if (interrupted.length) setResults(old => [...old, ...interrupted.map(item => ({ ...item, timeframeLabel: item.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), status: "CONNECTION LOST", direction: "WAIT", model: "Deriv feed", reason: "The live connection closed before candle history arrived. Reconnect and scan again." }))]);
+          if (interrupted.length) setResults(old => [...old, ...interrupted.map(item => ({ ...item, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[item.timeframe] || "—"), status: "CONNECTION LOST", direction: "WAIT", model: "Deriv feed", reason: "The live connection closed before candle history arrived. Reconnect and scan again." }))]);
           pendingRef.current = {};
           if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
           scanTimeoutRef.current = null;
@@ -292,7 +292,7 @@ export default function App() {
       if (remaining.length) {
         setResults(old => [
           ...old,
-          ...remaining.map(item => ({ ...item, timeframeLabel: item.({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[timeframe] || "—"), status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
+          ...remaining.map(item => ({ ...item, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[item.timeframe] || "—"), status: "NO RESPONSE", direction: "WAIT", model: "Candle history", reason: "Deriv did not return candle history before the 15-second timeout. Check the feed and try again." }))
         ]);
         pendingRef.current = {};
       }
