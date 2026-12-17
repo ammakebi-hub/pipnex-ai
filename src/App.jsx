@@ -59,6 +59,7 @@ export default function App() {
   const [ticks, setTicks] = useState({});
   const [busy, setBusy] = useState(false);
   const [stamp, setStamp] = useState("");
+  const [apiWarning, setApiWarning] = useState("");
   const [pics, setPics] = useState([]);
   const socketRef = useRef(null);
   const pendingRef = useRef({});
@@ -110,16 +111,19 @@ export default function App() {
               { ...pending, status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
           } else {
-            setConnectionLabel("API ERROR");
+            setApiWarning(data.error.message || "A non-market-data request was rejected by Deriv.");
           }
           return;
         }
 
         if (data.msg_type === "tick" && data.tick) {
+          setConnected(true);
+          setConnectionLabel("LIVE DATA CONNECTED");
           setTicks(old => ({ ...old, [data.tick.symbol]: data.tick.quote }));
         }
 
         if (data.msg_type === "candles" && Array.isArray(data.candles)) {
+          setApiWarning("");
           const pending = pendingRef.current[data.req_id];
           if (!pending) return;
           delete pendingRef.current[data.req_id];
@@ -232,6 +236,7 @@ export default function App() {
 
       <section className="panel">
         <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets and timeframe, then scan.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
+        {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="markets">
           {MARKETS.map(market => <button className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} onClick={() => toggle(market[0])}>
             <span>{market[1]}</span><b>{ticks[market[0]] ?? "—"}</b>
