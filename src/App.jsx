@@ -371,6 +371,46 @@ function findHigherTimeframeLiquidity(item, candleCache) {
   return pools[0] || null;
 }
 
+function findConfirmedReentry(item, candles, liveQuote, originalRisk) {
+  if (!Array.isArray(candles) || candles.length < 5) return null;
+
+  // Deriv's newest candle can still be forming. Use only completed bars.
+  const closed = candles.slice(0, -1);
+  if (closed.length < 4) return null;
+  const pullback = closed.at(-2);
+  const confirmation = closed.at(-1);
+  const direction = item.direction;
+  const entry = Number(item.price);
+  const stop = Number(item.invalidation);
+  if (![entry, stop, liveQuote, originalRisk].every(Number.isFinite)) return null;
+
+  const recent = closed.slice(-20);
+  const averageRange = recent.reduce((sum, candle) => sum + Math.max(0, candle.high - candle.low), 0) / Math.max(1, recent.length);
+  const tolerance = Math.max(averageRange * 0.12, Math.abs(entry) * 0.00008);
+  const rawZone = Array.isArray(item.zone) && item.zone.length === 2
+    ? item.zone.map(Number)
+    : [entry - tolerance, entry + tolerance];
+  const zoneLow = Math.min(...rawZone), zoneHigh = Math.max(...rawZone);
+  const touchedZone = pullback.low <= zoneHigh + tolerance && pullback.high >= zoneLow - tolerance;
+  if (!touchedZone) return null;
+
+  if (direction === "BUY") {
+    if (pullback.low <= stop || confirmation.close <= confirmation.open) return null;
+    if (confirmation.close <= pullback.high || liveQuote < confirmation.close) return null;
+    if (liveQuote - confirmation.close > originalRisk * 0.25) return null;
+  } else if (direction === "SELL") {
+    if (pullback.high >= stop || confirmation.close >= confirmation.open) return null;
+    if (confirmation.close >= pullback.low || liveQuote > confirmation.close) return null;
+    if (confirmation.close - liveQuote > originalRisk * 0.25) return null;
+  } else return null;
+
+  return {
+    entry: liveQuote,
+    stop,
+    reason: "Price extended more than 0.5R, returned to the original entry zone, then a completed candle confirmed continuation. Re-entry is priced from the fresh live quote."
+  };
+}
+
 function withRiskTargets(item, candleCache, liveQuotes = {}, quoteTimes = {}) {
   const entry = Number(item.price);
   let stop = Number(item.invalidation);
@@ -392,11 +432,26 @@ function withRiskTargets(item, candleCache, liveQuotes = {}, quoteTimes = {}) {
   const liveDrift = Math.abs(liveQuote - entry);
   if (item.direction === "BUY" && liveQuote <= stop) return null;
   if (item.direction === "SELL" && liveQuote >= stop) return null;
-  // A setup is stale once price has travelled more than half its original risk.
-  if (liveDrift > risk * 0.5) return null;
+
+  let liveEntry = liveQuote;
+  let entryMode = "ORIGINAL ENTRY";
+  let reentryReason = "";
+  if (liveDrift > risk * 0.5) {
+    // Only a favourable extension can qualify for a re-entry. An adverse move
+    // greater than 0.5R is not averaged into; it is treated as a failed setup.
+    const favourableMove = item.direction === "BUY" ? liveQuote - entry : entry - liveQuote;
+    if (favourableMove <= risk * 0.5) return null;
+    const entryTimeframe = item.timeframe || ({ M15: 15, M5: 5, M3: 3 }[item.timeframeLabel] || null);
+    const entryCandles = candleCache[item.symbol]?.[entryTimeframe] || [];
+    const reentry = findConfirmedReentry(item, entryCandles, liveQuote, risk);
+    if (!reentry) return null;
+    liveEntry = reentry.entry;
+    stop = reentry.stop;
+    entryMode = "CONFIRMED RE-ENTRY";
+    reentryReason = reentry.reason;
+  }
 
   // Recalculate risk and reward from the executable live quote, never the old candle close.
-  const liveEntry = liveQuote;
   const liveRisk = Math.abs(liveEntry - stop);
   if (!Number.isFinite(liveRisk) || liveRisk <= 0) return null;
   if ((item.direction === "BUY" && stop >= liveEntry) || (item.direction === "SELL" && stop <= liveEntry)) return null;
@@ -410,6 +465,8 @@ function withRiskTargets(item, candleCache, liveQuotes = {}, quoteTimes = {}) {
   return {
     ...item,
     entryPrice: liveEntry,
+    entryMode,
+    reentryReason,
     stopLoss: stop,
     takeProfit: liquidity.price,
     riskReward: `1:${Number(rr.toFixed(2))}`,
@@ -456,7 +513,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     // Require at least two independent SMC models to agree on the same symbol, timeframe and direction.
     if (directions.size !== 1 || uniqueModels.length < 2) continue;
     const base = group.find(item => item.modelId === "trendline") || group[0];
-    const targeted = withRiskTargets(base, candleCache, liveQuotes);
+    const targeted = withRiskTargets(base, candleCache, liveQuotes, quoteTimes);
     if (!targeted) continue;
     candidates.push({
       ...targeted,
