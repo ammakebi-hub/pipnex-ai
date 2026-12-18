@@ -684,6 +684,7 @@ export default function App() {
   };
 
   const queueSignalForMt5 = async (signal) => {
+    if (!session?.user) { setTradeActionMessage("MT5 execution is temporarily unavailable without sign-in. The public scanner remains available."); return; }
     const terminal = mt5Terminals.find(item => item.status === "online");
     if (!terminal) { setTradeActionMessage("Connect an online MT5 terminal first."); return; }
     if (!terminal.is_demo) { setTradeActionMessage("Live-account execution is locked in this beta. Connect a demo account for the first execution test."); return; }
@@ -699,6 +700,7 @@ export default function App() {
   };
 
   const approveMt5Command = async (id) => {
+    if (!session?.user) { setTradeActionMessage("Sign-in is required to approve MT5 commands."); return; }
     const { error } = await supabase.from("pipnex_mt5_commands")
       .update({ status: "approved", approved_at: new Date().toISOString() })
       .eq("id", id).eq("status", "awaiting_approval");
@@ -706,12 +708,14 @@ export default function App() {
   };
 
   const rejectMt5Command = async (id) => {
+    if (!session?.user) { setTradeActionMessage("Sign-in is required to manage MT5 commands."); return; }
     const { error } = await supabase.from("pipnex_mt5_commands")
       .update({ status: "rejected" }).eq("id", id).eq("status", "awaiting_approval");
     setTradeActionMessage(error ? error.message : "Trade command rejected.");
   };
 
   const connectMt5Terminal = async () => {
+    if (!session?.user) { setAuthMessage("MT5 terminal connection requires secure sign-in. The scanner is open without login."); return; }
     setMt5Busy(true);
     setAuthMessage("");
     const { data, error } = await supabase.functions.invoke("mt5-bridge", {
@@ -1001,34 +1005,6 @@ export default function App() {
     name: file.name, url: URL.createObjectURL(file)
   })));
 
-  if (authLoading) return <main className="shell"><section className="panel pagePanel"><h2>Loading Pipnex account…</h2></section></main>;
-  if (!session) return (
-    <main className="shell">
-      <header><div className="brand"><Radar /><div><b>PIPNEX <i>AI</i></b><small>FREE ACCOUNT ACCESS</small></div></div></header>
-      <section className="panel pagePanel">
-        <div className="head"><div><h2>Get started for free</h2><p>Anyone can create an account. No password, subscription or payment required.</p></div><ShieldCheck /></div>
-        <button className="scan" type="button" disabled={authLoading} onClick={signInWithGoogle}>SIGN IN FREE WITH GOOGLE</button>
-        <div className="authDivider"><span>OR USE YOUR EMAIL</span></div>
-        {authStep === "email" ? (
-          <form onSubmit={handleAuth} className="authForm">
-            <label>Email address · new or existing account</label>
-            <input type="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" />
-            <button className="scan" type="submit" disabled={authLoading}>{authLoading ? "SENDING CODE…" : "SEND FREE SIGN-IN CODE"}</button>
-          </form>
-        ) : (
-          <form onSubmit={verifyEmailCode} className="authForm">
-            <label>6-digit email code</label>
-            <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={authCode} onChange={e => setAuthCode(e.target.value.replace(/\D/g, "").slice(0, 6))} required placeholder="Enter the code" />
-            <button className="scan" type="submit" disabled={authLoading || authCode.length !== 6}>{authLoading ? "VERIFYING…" : "VERIFY & SIGN IN"}</button>
-            <button type="button" className="textButton" disabled={authLoading} onClick={resendEmailCode}>RESEND CODE</button>
-            <button type="button" className="textButton" disabled={authLoading} onClick={() => { setAuthStep("email"); setAuthCode(""); setAuthMessage(""); }}>CHANGE EMAIL</button>
-          </form>
-        )}
-        {authMessage && <div className="notice" role="status">{authMessage}</div>}
-      </section>
-      <footer>PIPNEX AI · FREE SIGN-UP & SIGN-IN</footer>
-    </main>
-  );
 
   return (
     <main className="shell">
@@ -1115,6 +1091,7 @@ export default function App() {
 
       {page === "Trades" && <section className="panel pagePanel">
         <div className="head"><div><h2>Trades & approvals</h2><p>Review a strong scanner setup before sending it to MT5.</p></div><ShieldCheck /></div>
+        {!session?.user && <div className="notice">The scanner is public. MT5 trade approvals are temporarily locked until secure sign-in is restored.</div>}
         {tradeActionMessage && <div className="notice">{tradeActionMessage}</div>}
         <div className="result">
           <b>Demo execution limit</b>
@@ -1140,6 +1117,7 @@ export default function App() {
 
       {page === "MT5" && <section className="panel pagePanel">
         <div className="head"><div><h2>MT5 execution bridge</h2><p>Connect the MT5 desktop terminal running on your VPS.</p></div><Wifi /></div>
+        {!session?.user && <div className="notice">Public access is enabled for scanning. MT5 token creation and execution remain locked until secure sign-in is restored.</div>}
         <div className="notice"><ShieldCheck /><span><b>Secure setup:</b> Your MT5 password stays inside the MT5 terminal. Pipnex uses a separate bridge token. Only commands you approve in Pipnex are delivered to the EA.</span></div>
         <div className="result">
           <b>Step 1 · Create a terminal token</b>
@@ -1176,7 +1154,7 @@ export default function App() {
         <p>Change markets, entry models, APA cycles and timeframes from the Dashboard scanner controls.</p>
         <button type="button" className="scan" onClick={() => setPage("Dashboard")}>OPEN DASHBOARD SETTINGS</button>
       </section>}
-      <footer>PIPNEX AI · EXECUTION BRIDGE BETA <span>MT5 orders require explicit approval</span><button type="button" className="textButton" onClick={() => supabase.auth.signOut()}>Sign out</button></footer>
+      <footer>PIPNEX AI · PUBLIC SCANNER <span>MT5 orders require secure sign-in and explicit approval</span></footer>
     </main>
   );
 }
