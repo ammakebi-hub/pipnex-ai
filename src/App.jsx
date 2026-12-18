@@ -347,7 +347,7 @@ export default function App() {
               const apaResults = apaEnabledRef.current ? scanSymbolsRef.current.flatMap(item =>
                 evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
               ) : [];
-              if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
+              setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
               if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
               scanTimeoutRef.current = null;
               setBusy(false);
