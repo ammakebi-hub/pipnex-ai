@@ -774,6 +774,8 @@ export default function App() {
             {result.riskReward && <div className="resultMeta"><b>Risk : Reward</b> {result.riskReward}</div>}{result.targetReason && <div className="resultMeta"><small>{result.targetReason}</small></div>}
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
+            {result.trendline && <div className="resultMeta"><b>{result.trendline}:</b> {result.trendlinePrice}</div>}
+            {result.liquidityConfluence && <div className="resultMeta"><b>Liquidity confluence:</b> {result.liquidityConfluence}{result.liquidityTouches ? ` · ${result.liquidityTouches} touches` : ""}</div>}
             {result.invalidation !== undefined && <div className="resultMeta"><small>Invalidation reference: {result.invalidation}</small></div>}
           </article>)}</div>}
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. A real entry needs trigger, retest and risk checks.</span></div>
