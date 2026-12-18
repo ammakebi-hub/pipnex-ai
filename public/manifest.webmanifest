@@ -1,0 +1,19 @@
+{
+  "name": "Pipnex AI",
+  "short_name": "Pipnex",
+  "description": "Pipnex AI market scanner and MT5 bridge",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080d18",
+  "theme_color": "#080d18",
+  "icons": [
+    {
+      "src": "/pipnex-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
