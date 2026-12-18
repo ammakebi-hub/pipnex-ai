@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Wifi, WifiOff, Search, RefreshCw, Upload, Radar, ShieldCheck } from "lucide-react";
+import { confirmApaWithSmc } from "./lib/apa-smc.js";
 
 // Publishable key only. Never place a Supabase secret/service-role key in browser code.
 const supabase = createClient("https://bqzrpsrnbtryjotzqshh.supabase.co", "sb_publishable_Tl4E7qicTMSbT2tdCcBBdw_0CnM754l");
@@ -119,36 +120,6 @@ function apaFlip(c,multi){
   }
   return null;
 }
-// SMC confirmation layer for provisional APA structure candidates.
-// This does not redefine original APA: it requires a completed liquidity raid,
-// displacement/MSS and a fresh three-candle imbalance before a candidate can publish.
-function confirmApaWithSmc(c,direction){
-  if(!c||c.length<25)return null;
-  const last=c.at(-1), prior=c.slice(-21,-1);
-  const priorHigh=Math.max(...prior.map(x=>x.high));
-  const priorLow=Math.min(...prior.map(x=>x.low));
-  const pivots=apaPivots(c);
-  const swingHigh=pivots.highs.filter(x=>x.i<c.length-1).at(-1);
-  const swingLow=pivots.lows.filter(x=>x.i<c.length-1).at(-1);
-  const range=Math.max(last.high-last.low,Number.EPSILON);
-  const displacement=Math.abs(last.close-last.open)/range>=0.5;
-  const recent=c.slice(-6);
-  let imbalance=null;
-  for(let i=recent.length-1;i>=2;i--){
-    const a=recent[i-2],z=recent[i];
-    if(direction==="BUY"&&z.low>a.high){imbalance=[a.high,z.low];break;}
-    if(direction==="SELL"&&z.high<a.low){imbalance=[z.high,a.low];break;}
-  }
-  if(direction==="BUY"){
-    if(!(last.low<priorLow&&last.close>priorLow&&last.close>last.open&&displacement&&swingHigh&&last.close>swingHigh.p&&imbalance))return null;
-    return {label:"SMC sweep + bullish MSS + FVG",zone:imbalance,extreme:last.low};
-  }
-  if(direction==="SELL"){
-    if(!(last.high>priorHigh&&last.close<priorHigh&&last.close<last.open&&displacement&&swingLow&&last.close<swingLow.p&&imbalance))return null;
-    return {label:"SMC sweep + bearish MSS + FVG",zone:imbalance,extreme:last.high};
-  }
-  return null;
-}
 
 function apaModuleSignal(id,d){
   if(id==="apa-shift"){
@@ -196,7 +167,7 @@ function evaluateApaCycles(candleMap,symbol,name){
       if(!sig||sig.direction!==bias||!Number.isFinite(sig.invalidation))continue;
       const smc=confirmApaWithSmc(data.final,sig.direction);
       if(!smc)continue;
-      out.push({symbol,name,model:module.label,modelId:module.id,cycle:cycle.label,timeframeLabel:TF_LABEL[cycle.finalTf],timeframe:cycle.finalTf,direction:bias,status:"STRONG CANDIDATE",reason:sig.reason+" SMC confirmation: "+smc.label+". Cycle bias is aligned and no opposing FTA bias was detected. APA pattern geometry remains a provisional automated interpretation.",trigger:"APA structure candidate passed a lower-timeframe SMC sweep, displacement/MSS and FVG check. Verify the original APA formation visually before execution.",price:data.final.at(-1).close,entryCandle:data.final.at(-1),invalidation:sig.invalidation,invalidationLabel:"STRUCTURAL INVALIDATION X",invalidationReason:"The setup is invalid if price breaches the marked structural sweep extreme or APA formation boundary.",zone:sig.zone,smcConfirmation:smc.label,smcZone:smc.zone});
+      out.push({symbol,name,model:module.label,modelId:module.id,cycle:cycle.label,timeframeLabel:TF_LABEL[cycle.finalTf],timeframe:cycle.finalTf,direction:bias,status:"STRONG CANDIDATE",reason:sig.reason+" SMC confirmation: "+smc.label+". Cycle bias is aligned and no opposing FTA bias was detected. APA pattern geometry remains a provisional automated interpretation.",trigger:"APA structure candidate passed a lower-timeframe SMC sweep, displacement/MSS and FVG check. Verify the original APA formation visually before execution.",price:data.final.at(-1).close,entryCandle:data.final.at(-1),invalidation:sig.direction==="BUY"?Math.min(sig.invalidation,smc.extreme):Math.max(sig.invalidation,smc.extreme),invalidationLabel:"STRUCTURAL INVALIDATION X",invalidationReason:"The setup is invalid if price breaches the marked structural sweep extreme or APA formation boundary.",zone:sig.zone,smcConfirmation:smc.label,smcZone:smc.zone});
     }
   }
   return out;
