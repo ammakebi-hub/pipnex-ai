@@ -112,7 +112,7 @@ function apaFlip(c,multi){
       const level=cluster.reduce((v,x)=>v+x.p,0)/cluster.length, broken=side==="highs"?last.close>level:last.close<level;
       if(!broken)continue;
       const structure=c.slice(Math.max(0,cluster.at(-1).i+1),-1);
-      if(multi?structure.length<3:structure.length!==1)continue;
+      if(multi?structure.length<2:structure.length!==1)continue;
       const zone=multi?structure.slice(-4):structure;
       return {direction:side==="highs"?"BUY":"SELL",zone:[Math.min(...zone.map(x=>x.low)),Math.max(...zone.map(x=>x.high))],invalidation:side==="highs"?Math.min(...zone.map(x=>x.low)):Math.max(...zone.map(x=>x.high))};
     }
