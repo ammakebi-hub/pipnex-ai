@@ -399,25 +399,62 @@ function withRiskTargets(item, candleCache) {
 }
 
 function selectStrongResults(results, candleCache) {
-  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned).map(item => withRiskTargets(item, candleCache)).filter(Boolean);
+  const candidates = [];
+  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned);
+  const apaGroups = new Map();
+  for (const item of apa) {
+    const key = [item.symbol, item.cycle, item.direction].join("|");
+    if (!apaGroups.has(key)) apaGroups.set(key, []);
+    apaGroups.get(key).push(item);
+  }
+  for (const group of apaGroups.values()) {
+    const base = group[0];
+    const targeted = withRiskTargets(base, candleCache);
+    if (!targeted) continue;
+    candidates.push({
+      ...targeted,
+      status: "ONE STRONG SIGNAL",
+      confirmationModels: [...new Set(group.map(item => item.model || item.modelId))],
+      modelCount: new Set(group.map(item => item.modelId || item.model)).size,
+      reason: group.map(item => item.reason).join(" ") + " APA modules agree within the same top-down cycle."
+    });
+  }
+
   const smc = results.filter(item => item.status === "SETUP FOUND" && [15, 5, 3].includes(item.timeframe) && item.topDownAligned);
   const groups = new Map();
   for (const item of smc) {
-    const key = `${item.symbol}|${item.timeframe}`;
+    const key = [item.symbol, item.timeframe, item.direction].join("|");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }
-  const strong = [];
   for (const group of groups.values()) {
     const directions = new Set(group.map(item => item.direction));
-    // Conflicting model directions invalidate the entire symbol/timeframe group.
-    if (directions.size !== 1) continue;
-    // A single detector is not enough to call a setup strong.
-    const uniqueModels = new Set(group.map(item => item.modelId || item.model));
-    if (uniqueModels.size < 2) continue;
-    strong.push(...group.map(item => withRiskTargets(item, candleCache)).filter(Boolean));
+    const uniqueModels = [...new Set(group.map(item => item.modelId || item.model))];
+    // Require at least two independent SMC models to agree on the same symbol, timeframe and direction.
+    if (directions.size !== 1 || uniqueModels.length < 2) continue;
+    const base = group.find(item => item.modelId === "trendline") || group[0];
+    const targeted = withRiskTargets(base, candleCache);
+    if (!targeted) continue;
+    candidates.push({
+      ...targeted,
+      status: "ONE STRONG SIGNAL",
+      confirmationModels: uniqueModels,
+      modelCount: uniqueModels.length,
+      reason: group.map(item => item.reason).join(" ") + " Independent SMC models agree on direction and entry timeframe."
+    });
   }
-  return [...apa, ...strong];
+
+  const ranked = candidates.map(item => {
+    const rr = Number(item.riskReward) || 0;
+    const touches = Number(item.targetTouches) || 0;
+    const confluence = item.liquidityConfluence ? 1 : 0;
+    const displacement = Number(item.displacementRatio) || 0;
+    const score = item.modelCount * 12 + Math.min(rr, 6) * 5 + Math.min(touches, 4) * 2 + confluence * 5 + displacement * 4;
+    return { ...item, strengthScore: Math.round(score), strengthLabel: score >= 65 ? "VERY STRONG" : score >= 45 ? "STRONG" : "QUALIFIED" };
+  });
+  ranked.sort((a, b) => b.strengthScore - a.strengthScore);
+  // The scanner deliberately publishes only the highest-ranked qualifying setup.
+  return ranked.slice(0, 1);
 }
 
 export default function App() {
