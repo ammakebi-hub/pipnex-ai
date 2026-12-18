@@ -151,14 +151,14 @@ function apaModuleSignal(id,d){
 }
 function evaluateApaCycles(candleMap,symbol,name){
   const out=[], cycles=[
-    {label:"APA Weekly Cycle",biasTf:10080,contextTf:240,midTf:30,entryTf:5,finalTf:3,ftaTf:1440,higherTf:10080,fta:[1440,60]},
-    {label:"APA Monthly Cycle",biasTf:43200,contextTf:1440,midTf:60,entryTf:15,finalTf:5,ftaTf:10080,higherTf:43200,fta:[10080,240]}
+    {label:"APA Weekly Cycle",biasTf:10080,contextTf:240,midTf:30,entryTf:5,finalTf:3,ftaTf:1440,higherTf:1440,fta:[1440,60]},
+    {label:"APA Monthly Cycle",biasTf:43200,contextTf:1440,midTf:60,entryTf:15,finalTf:5,ftaTf:10080,higherTf:10080,fta:[10080,240]}
   ];
   for(const cycle of cycles){
     const bias=directionalBias(candleMap[cycle.biasTf]);
     if(!bias||directionalBias(candleMap[cycle.contextTf])!==bias||directionalBias(candleMap[cycle.midTf])!==bias)continue;
     if(cycle.fta.some(tf=>{const b=directionalBias(candleMap[tf]);return b&&b!==bias;}))continue;
-    const data={constant:candleMap[cycle.biasTf],context:candleMap[cycle.contextTf],mid:candleMap[cycle.midTf],entry:candleMap[cycle.entryTf],final:candleMap[cycle.finalTf],fta:candleMap[cycle.ftaTf],higher:candleMap[cycle.higherTf]};
+    const data={constant:candleMap[cycle.biasTf],context:candleMap[cycle.contextTf],mid:candleMap[cycle.midTf],entry:candleMap[60],final:candleMap[cycle.finalTf],fta:candleMap[cycle.ftaTf],higher:candleMap[cycle.higherTf]};
     if(!data.entry||!data.final)continue;
     for(const module of APA_MODULES){
       const sig=apaModuleSignal(module.id,data);
