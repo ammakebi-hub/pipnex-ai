@@ -211,6 +211,28 @@ function inspectModels(candles, enabledModels) {
   });
 }
 
+function selectStrongResults(results) {
+  const apa = results.filter(item => item.status === "STRONG CANDIDATE");
+  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe);
+  const groups = new Map();
+  for (const item of smc) {
+    const key = `${item.symbol}|${item.timeframe}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const strong = [];
+  for (const group of groups.values()) {
+    const directions = new Set(group.map(item => item.direction));
+    // Conflicting model directions invalidate the entire symbol/timeframe group.
+    if (directions.size !== 1) continue;
+    // A single detector is not enough to call a setup strong.
+    const uniqueModels = new Set(group.map(item => item.modelId || item.model));
+    if (uniqueModels.size < 2) continue;
+    strong.push(...group);
+  }
+  return [...apa, ...strong];
+}
+
 export default function App() {
   const [connected, setConnected] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
@@ -501,7 +523,7 @@ export default function App() {
     old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]
   );
 
-  const visibleResults = results.filter(result => result.status === "SETUP FOUND" || result.status === "STRONG CANDIDATE");
+  const visibleResults = selectStrongResults(results);
 
   const upload = event => setPics(Array.from(event.target.files || []).slice(0, 2).map(file => ({
     name: file.name, url: URL.createObjectURL(file)
@@ -554,15 +576,15 @@ export default function App() {
             {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "SCANNING…" : "SCAN ALL"}
           </button>
         </div>
-        <div className="resultHead"><b>SCAN RESULTS · {results.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
-        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Weak, conflicting and incomplete patterns are hidden. Try another scan later."}</span></div> :
+        <div className="resultHead"><b>STRONG RESULTS · {visibleResults.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
+        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Only same-direction SMC confirmations from at least two independent models and validated APA cycle candidates are displayed. Conflicting signals are hidden."}</span></div> :
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.cycle ? result.cycle + " · " : ""}{result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
-            {result.zone && <small>Model zone: {result.zone[0]} – {result.zone[1]}</small>}
-            {result.invalidation !== undefined && <small>Invalidation reference: {result.invalidation}</small>}
+            {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
+            {result.invalidation !== undefined && <div className="resultMeta"><small>Invalidation reference: {result.invalidation}</small></div>}
           </article>)}</div>}
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. A real entry needs trigger, retest and risk checks.</span></div>
       </section>
