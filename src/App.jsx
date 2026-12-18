@@ -235,8 +235,9 @@ function withRiskTargets(item) {
   const risk = Math.abs(entry - stop);
   if (!Number.isFinite(risk) || risk <= 0) return null;
   if ((item.direction === "BUY" && stop >= entry) || (item.direction === "SELL" && stop <= entry)) return null;
-  const target = item.direction === "BUY" ? entry + risk * 2 : entry - risk * 2;
-  return { ...item, entryPrice: entry, stopLoss: stop, takeProfit: target, riskReward: "1:2" };
+  const rrMultiple = 2.5;
+  const target = item.direction === "BUY" ? entry + risk * rrMultiple : entry - risk * rrMultiple;
+  return { ...item, entryPrice: entry, stopLoss: stop, takeProfit: target, riskReward: `1:${rrMultiple}` };
 }
 
 function selectStrongResults(results) {
