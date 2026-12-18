@@ -1041,7 +1041,7 @@ export default function App() {
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "ONE STRONG SIGNAL" || result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
-            <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3><p>{result.reason}</p>
+            <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3>{result.entryMode === "CONFIRMED RE-ENTRY" && <div className="resultMeta"><b>CONFIRMED RE-ENTRY</b> · {result.reentryReason}</div>}<p>{result.reason}</p>
             {result.confirmationModels && <div className="resultMeta"><b>Confirmations:</b> {result.confirmationModels.join(" + ")}</div>}
             {result.strengthScore !== undefined && <div className="resultMeta"><b>Strength score:</b> {result.strengthScore}/100 · {result.strengthLabel}</div>}
             {result.stopLoss !== undefined && <div className="resultMeta"><b>Stop loss:</b> {result.stopLoss}</div>}
