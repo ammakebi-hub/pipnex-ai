@@ -328,7 +328,9 @@ function withRiskTargets(item, candleCache) {
     riskReward: `1:${Number(rr.toFixed(2))}`,
     targetLiquidity: liquidity.side,
     targetTimeframe: liquidity.timeframe,
-    targetReason: `Target is the nearest confirmed, still-untouched ${liquidity.side} swing liquidity on ${liquidity.timeframe}; available room is ${rr.toFixed(2)}R.`
+    targetPoolType: liquidity.poolType,
+    targetTouches: liquidity.touches,
+    targetReason: `Target is the nearest confirmed, still-untouched ${liquidity.poolType} (${liquidity.side}) on ${liquidity.timeframe}; ${liquidity.touches} pivot touch(es), available room ${rr.toFixed(2)}R.`
   };
 }
 
@@ -704,7 +706,7 @@ export default function App() {
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3><p>{result.reason}</p>
             {result.stopLoss !== undefined && <div className="resultMeta"><b>Stop loss:</b> {result.stopLoss}</div>}
-            {result.takeProfit !== undefined && <div className="resultMeta"><b>{result.targetLiquidity === "buy-side" ? "Buy-side liquidity target" : "Sell-side liquidity target"} ({result.targetTimeframe}):</b> {result.takeProfit}</div>}
+            {result.takeProfit !== undefined && <div className="resultMeta"><b>{result.targetPoolType || "Swing liquidity"} · {result.targetLiquidity === "buy-side" ? "Buy-side" : "Sell-side"} ({result.targetTimeframe}):</b> {result.takeProfit}</div>}
             {result.riskReward && <div className="resultMeta"><b>Risk : Reward</b> {result.riskReward}</div>}{result.targetReason && <div className="resultMeta"><small>{result.targetReason}</small></div>}
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
