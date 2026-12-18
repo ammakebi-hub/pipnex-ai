@@ -493,7 +493,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     if (!targeted) continue;
     candidates.push({
       ...targeted,
-      status: "ONE STRONG SIGNAL",
+      status: "STRONG SIGNAL",
       confirmationModels: [...new Set(group.map(item => item.model || item.modelId))],
       modelCount: new Set(group.map(item => item.modelId || item.model)).size,
       reason: group.map(item => item.reason).join(" ") + " APA modules agree within the same top-down cycle."
@@ -533,8 +533,13 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     return { ...item, strengthScore: Math.round(score), strengthLabel: score >= 65 ? "VERY STRONG" : score >= 45 ? "STRONG" : "QUALIFIED" };
   });
   ranked.sort((a, b) => b.strengthScore - a.strengthScore);
-  // The scanner deliberately publishes only the highest-ranked qualifying setup.
-  return ranked.slice(0, 1);
+  // Publish at most one signal per symbol, ranked strongest first, with a hard cap of five.
+  const uniqueSymbols = new Set();
+  return ranked.filter(item => {
+    if (uniqueSymbols.has(item.symbol)) return false;
+    uniqueSymbols.add(item.symbol);
+    return true;
+  }).slice(0, 5);
 }
 
 export default function App() {
@@ -1046,7 +1051,7 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="head"><div><h2>Live opportunity scanner</h2><p>One scan checks both APA cycles and the selected SMC models.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
+        <div className="head"><div><h2>Live opportunity scanner</h2><p>One scan checks APA and independent SMC models, then ranks up to five different symbols.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
           <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
@@ -1077,10 +1082,10 @@ export default function App() {
             {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "SCANNING…" : "SCAN ALL"}
           </button>
         </div>
-        <div className="resultHead"><b>STRONG RESULTS · {visibleResults.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
-        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Only same-direction SMC confirmations from at least two independent models and validated APA cycle candidates are displayed. Conflicting signals are hidden."}</span></div> :
+        <div className="resultHead"><b>TOP SIGNALS · {visibleResults.length}/5</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
+        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Up to five different symbols are shown. Each must pass independent model confirmation, D1/H4/H1 alignment, fresh live-price validation and at least 1:2.5 risk-to-reward. Weak or duplicate-symbol setups are hidden."}</span></div> :
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
-            <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "ONE STRONG SIGNAL" || result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
+            <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG SIGNAL" || result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3>{result.entryMode === "CONFIRMED RE-ENTRY" && <div className="resultMeta"><b>CONFIRMED RE-ENTRY</b> · {result.reentryReason}</div>}<p>{result.reason}</p>
             {result.confirmationModels && <div className="resultMeta"><b>Confirmations:</b> {result.confirmationModels.join(" + ")}</div>}
