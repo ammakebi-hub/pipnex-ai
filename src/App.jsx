@@ -129,7 +129,7 @@ function evaluateApaCycles(candleMap, symbol, name) {
         timeframeLabel: TF_LABEL[cycle.finalTf], direction: bias, status: "STRONG CANDIDATE",
         reason: signal.reason + " Higher-timeframe cycle, context and intermediate direction agree; no opposing FTA bias was detected.",
         trigger: "Wait for the next candle to confirm continuation. This is an analysis candidate, not an automatic entry.",
-        price: final.at(-1)?.close
+        price: final.at(-1)?.close, entryCandle: final.at(-1)
       });
     }
   }
@@ -224,8 +224,23 @@ function applyTopDownValidation(results, candleCache) {
   });
 }
 
+function withRiskTargets(item) {
+  const entry = Number(item.price);
+  let stop = Number(item.invalidation);
+  // APA signals use the final entry candle's extreme as their structural invalidation.
+  if (!Number.isFinite(stop) && item.entryCandle) {
+    stop = item.direction === "BUY" ? Number(item.entryCandle.low) : Number(item.entryCandle.high);
+  }
+  if (!Number.isFinite(entry) || !Number.isFinite(stop)) return null;
+  const risk = Math.abs(entry - stop);
+  if (!Number.isFinite(risk) || risk <= 0) return null;
+  if ((item.direction === "BUY" && stop >= entry) || (item.direction === "SELL" && stop <= entry)) return null;
+  const target = item.direction === "BUY" ? entry + risk * 2 : entry - risk * 2;
+  return { ...item, entryPrice: entry, stopLoss: stop, takeProfit: target, riskReward: "1:2" };
+}
+
 function selectStrongResults(results) {
-  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned);
+  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned).map(withRiskTargets).filter(Boolean);
   const smc = results.filter(item => item.status === "SETUP FOUND" && [15, 5, 3].includes(item.timeframe) && item.topDownAligned);
   const groups = new Map();
   for (const item of smc) {
@@ -241,7 +256,7 @@ function selectStrongResults(results) {
     // A single detector is not enough to call a setup strong.
     const uniqueModels = new Set(group.map(item => item.modelId || item.model));
     if (uniqueModels.size < 2) continue;
-    strong.push(...group);
+    strong.push(...group.map(withRiskTargets).filter(Boolean));
   }
   return [...apa, ...strong];
 }
@@ -594,7 +609,10 @@ export default function App() {
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
-            <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
+            <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3><p>{result.reason}</p>
+            {result.stopLoss !== undefined && <div className="resultMeta"><b>Stop loss:</b> {result.stopLoss}</div>}
+            {result.takeProfit !== undefined && <div className="resultMeta"><b>Take profit (2R):</b> {result.takeProfit}</div>}
+            {result.riskReward && <div className="resultMeta"><b>Risk : Reward</b> {result.riskReward}</div>}
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
             {result.invalidation !== undefined && <div className="resultMeta"><small>Invalidation reference: {result.invalidation}</small></div>}
