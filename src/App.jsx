@@ -545,12 +545,31 @@ export default function App() {
     setAuthMessage("");
     setAuthLoading(true);
     const result = authMode === "signup"
-      ? await supabase.auth.signUp({ email: authEmail, password: authPassword })
+      ? await supabase.auth.signUp({
+          email: authEmail,
+          password: authPassword,
+          options: { emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/" }
+        })
       : await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword });
     setAuthLoading(false);
     if (result.error) setAuthMessage(result.error.message);
-    else if (authMode === "signup" && !result.data.session) setAuthMessage("Check your email to confirm your account, then sign in.");
+    else if (authMode === "signup" && !result.data.session) setAuthMessage("Account request received. If confirmation is enabled, check your inbox and Spam/Junk. You can request another email below.");
     else setAuthMessage("Signed in successfully.");
+  };
+
+  const resendConfirmation = async () => {
+    if (!authEmail.trim()) { setAuthMessage("Enter your email address first."); return; }
+    setAuthLoading(true);
+    setAuthMessage("");
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: authEmail.trim(),
+      options: { emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/" }
+    });
+    setAuthLoading(false);
+    setAuthMessage(error
+      ? "Resend failed: " + error.message
+      : "If this account is awaiting confirmation, a new confirmation email has been requested. Check Inbox and Spam/Junk.");
   };
 
   const queueSignalForMt5 = async (signal) => {
@@ -880,6 +899,7 @@ export default function App() {
           <button className="scan" type="submit" disabled={authLoading}>{authMode === "signin" ? "SIGN IN" : "CREATE ACCOUNT"}</button>
         </form>
         {authMessage && <div className="notice">{authMessage}</div>}
+        <button type="button" className="textButton" disabled={authLoading} onClick={resendConfirmation}>RESEND CONFIRMATION EMAIL</button>
         <p>{authMode === "signin" ? "New to Pipnex?" : "Already have an account?"} <button type="button" className="textButton" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setAuthMessage(""); }}>{authMode === "signin" ? "Create an account" : "Sign in"}</button></p>
       </section>
       <footer>PIPNEX AI · SECURE SIGN-IN</footer>
