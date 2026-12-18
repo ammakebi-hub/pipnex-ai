@@ -10,10 +10,8 @@ const MARKETS = [
 
 // Deriv's documented unauthenticated public market-data WebSocket.
 const ENDPOINTS = [
-  // Deriv's current documented public market-data endpoint.
-  "wss://api.derivws.com/trading/v1/options/ws/public",
-  // Legacy public WebSocket retained as a fallback.
-  "wss://ws.derivws.com/websockets/v3?app_id=1089"
+  // Official unauthenticated Deriv public market-data WebSocket.
+  "wss://api.derivws.com/trading/v1/options/ws/public"
 ];
 
 const ENTRY_MODELS = [
@@ -273,9 +271,9 @@ export default function App() {
         didOpen = true;
         if (stopped) return socket.close();
         retryDelayRef.current = 1500;
-        setConnected(true);
-        setConnectionLabel("CONNECTED · CHECKING DERIV API");
-        // A successful WebSocket handshake is not enough: require a Deriv API reply.
+        setConnected(false);
+        setConnectionLabel("VERIFYING DERIV MARKET DATA");
+        // A successful WebSocket handshake is not enough: require a valid Deriv API reply.
         connectionTimerRef.current = setTimeout(() => {
           if (socket.readyState === WebSocket.OPEN && socket === socketRef.current) {
             setConnected(false);
@@ -284,8 +282,9 @@ export default function App() {
           }
         }, 8000);
         socket.send(JSON.stringify({ ping: 1, req_id: 1 }));
+        socket.send(JSON.stringify({ active_symbols: "brief", req_id: 2 }));
         // Subscribe to live ticks for all supported markets; no account token is needed.
-        MARKETS.forEach(([symbol]) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1 })));
+        MARKETS.forEach(([symbol], index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 100 + index })));
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ping: 1 }));
@@ -293,8 +292,6 @@ export default function App() {
       };
 
       socket.onmessage = event => {
-        if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
-        connectionTimerRef.current = null;
         let data;
         try { data = JSON.parse(event.data); } catch {
           setApiWarning("Deriv returned a message that was not valid JSON.");
@@ -321,9 +318,19 @@ export default function App() {
               setBusy(false);
             }
           } else {
-            setApiWarning(data.error.message || "A non-market-data request was rejected by Deriv.");
+            const message = data.error.message || "A Deriv public-data request was rejected.";
+            setApiWarning(message);
+            if (!connected) setConnectionLabel("DERIV API REJECTED REQUEST");
           }
           return;
+        }
+
+        // Only a recognised, successful API response proves that the feed is usable.
+        if (["ping", "active_symbols", "tick", "candles", "history"].includes(data.msg_type)) {
+          if (connectionTimerRef.current) clearTimeout(connectionTimerRef.current);
+          connectionTimerRef.current = null;
+          setConnected(true);
+          if (data.msg_type !== "tick") setConnectionLabel("CONNECTED · DERIV PUBLIC DATA");
         }
 
         if (data.msg_type === "tick" && data.tick) {
