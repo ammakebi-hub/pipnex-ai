@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
 import { Wifi, WifiOff, Search, RefreshCw, Upload, Radar, ShieldCheck } from "lucide-react";
+
+// Publishable key only. Never place a Supabase secret/service-role key in browser code.
+const supabase = createClient("https://bqzrpsrnbtryjotzqshh.supabase.co", "sb_publishable_Tl4E7qicTMSbT2tdCcBBdw_0CnM754l");
 
 const MARKETS = [
   ["R_10", "Volatility 10"], ["R_25", "Volatility 25"], ["R_50", "Volatility 50"],
@@ -459,6 +463,15 @@ function selectStrongResults(results, candleCache) {
 
 export default function App() {
   const [page, setPage] = useState("Dashboard");
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authMode, setAuthMode] = useState("signin");
+  const [authMessage, setAuthMessage] = useState("");
+  const [mt5Terminals, setMt5Terminals] = useState([]);
+  const [bridgeToken, setBridgeToken] = useState("");
+  const [mt5Busy, setMt5Busy] = useState(false);
   const [connected, setConnected] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
@@ -486,6 +499,70 @@ export default function App() {
   const scanSymbolsRef = useRef([]);
   const apaEnabledRef = useRef(apaEnabled);
   apaEnabledRef.current = apaEnabled;
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) {
+        setSession(data.session);
+        setAuthLoading(false);
+      }
+    });
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthLoading(false);
+      if (!nextSession) setMt5Terminals([]);
+    });
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!session?.user) return;
+    let active = true;
+    const load = async () => {
+      const { data, error } = await supabase.from("pipnex_mt5_terminals")
+        .select("id,label,status,broker_server,login_masked,is_demo,last_seen_at,account_snapshot")
+        .order("created_at", { ascending: false });
+      if (active && !error) setMt5Terminals(data || []);
+    };
+    load();
+    const timer = setInterval(load, 10000);
+    return () => { active = false; clearInterval(timer); };
+  }, [session?.user?.id]);
+
+  const handleAuth = async (event) => {
+    event.preventDefault();
+    setAuthMessage("");
+    setAuthLoading(true);
+    const result = authMode === "signup"
+      ? await supabase.auth.signUp({ email: authEmail, password: authPassword })
+      : await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword });
+    setAuthLoading(false);
+    if (result.error) setAuthMessage(result.error.message);
+    else if (authMode === "signup" && !result.data.session) setAuthMessage("Check your email to confirm your account, then sign in.");
+    else setAuthMessage("Signed in successfully.");
+  };
+
+  const connectMt5Terminal = async () => {
+    setMt5Busy(true);
+    setAuthMessage("");
+    const { data, error } = await supabase.functions.invoke("mt5-bridge", {
+      body: { action: "register", label: "VPS MT5 terminal", is_demo: true }
+    });
+    setMt5Busy(false);
+    if (error || data?.error) {
+      setAuthMessage(error?.message || data?.error || "Could not create the MT5 bridge token.");
+      return;
+    }
+    setBridgeToken(data.bridge_token);
+    const { data: terminals } = await supabase.from("pipnex_mt5_terminals")
+      .select("id,label,status,broker_server,login_masked,is_demo,last_seen_at,account_snapshot")
+      .order("created_at", { ascending: false });
+    setMt5Terminals(terminals || []);
+  };
 
   useEffect(() => {
     let stopped = false;
@@ -754,6 +831,26 @@ export default function App() {
     name: file.name, url: URL.createObjectURL(file)
   })));
 
+  if (authLoading) return <main className="shell"><section className="panel pagePanel"><h2>Loading Pipnex account…</h2></section></main>;
+  if (!session) return (
+    <main className="shell">
+      <header><div className="brand"><Radar /><div><b>PIPNEX <i>AI</i></b><small>SECURE ACCOUNT ACCESS</small></div></div></header>
+      <section className="panel pagePanel">
+        <div className="head"><div><h2>{authMode === "signin" ? "Sign in" : "Create account"}</h2><p>Sign in to access your scanner and MT5 execution bridge.</p></div><ShieldCheck /></div>
+        <form onSubmit={handleAuth} className="authForm">
+          <label>Email</label>
+          <input type="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" />
+          <label>Password</label>
+          <input type="password" value={authPassword} onChange={e => setAuthPassword(e.target.value)} required minLength={6} autoComplete={authMode === "signin" ? "current-password" : "new-password"} placeholder="At least 6 characters" />
+          <button className="scan" type="submit" disabled={authLoading}>{authMode === "signin" ? "SIGN IN" : "CREATE ACCOUNT"}</button>
+        </form>
+        {authMessage && <div className="notice">{authMessage}</div>}
+        <p>{authMode === "signin" ? "New to Pipnex?" : "Already have an account?"} <button type="button" className="textButton" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setAuthMessage(""); }}>{authMode === "signin" ? "Create an account" : "Sign in"}</button></p>
+      </section>
+      <footer>PIPNEX AI · SECURE SIGN-IN</footer>
+    </main>
+  );
+
   return (
     <main className="shell">
       <header>
@@ -838,9 +935,32 @@ export default function App() {
       </section>}
 
       {page === "MT5" && <section className="panel pagePanel">
-        <div className="head"><div><h2>MT5 connection</h2><p>Broker account connectivity.</p></div><Wifi /></div>
-        <div className="result"><b>Deriv market data</b><p>{connected ? "Live public market feed connected." : connectionLabel}</p></div>
-        <div className="notice"><ShieldCheck /><span><b>Account status:</b> MT5 trading account is not connected in this build. Public market data does not authenticate an MT5 account or place orders.</span></div>
+        <div className="head"><div><h2>MT5 execution bridge</h2><p>Connect the MT5 desktop terminal running on your VPS.</p></div><Wifi /></div>
+        <div className="notice"><ShieldCheck /><span><b>Secure setup:</b> Your MT5 password stays inside the MT5 terminal. Pipnex uses a separate bridge token. Only commands you approve in Pipnex are delivered to the EA.</span></div>
+        <div className="result">
+          <b>Step 1 · Create a terminal token</b>
+          <p>Generate a one-time token for your VPS Expert Advisor.</p>
+          <button className="scan" type="button" disabled={mt5Busy} onClick={connectMt5Terminal}>{mt5Busy ? "CREATING…" : "GENERATE MT5 BRIDGE TOKEN"}</button>
+          {bridgeToken && <div className="tokenBox"><b>Copy this token now — it is shown once.</b><code>{bridgeToken}</code><button type="button" onClick={() => navigator.clipboard.writeText(bridgeToken)}>COPY TOKEN</button></div>}
+        </div>
+        <div className="result">
+          <b>Step 2 · Install the EA on your VPS</b>
+          <p>Download the Pipnex EA, open MetaEditor in MT5, copy it into MQL5/Experts, compile it, then attach it to a chart.</p>
+          <a className="downloadLink" href="https://raw.githubusercontent.com/ammakebi-hub/pipnex-ai/main/mt5/Pipnex_MT5_Bridge_EA.mq5" target="_blank" rel="noreferrer">Download Pipnex_MT5_Bridge_EA.mq5</a>
+          <p>In MT5: Tools → Options → Expert Advisors → enable WebRequest and add:</p>
+          <code>https://bqzrpsrnbtryjotzqshh.supabase.co</code>
+          <p>Paste the token into the EA input <b>BridgeToken</b>. Keep <b>AllowExecution = false</b> until demo testing is complete.</p>
+        </div>
+        <div className="result">
+          <b>Step 3 · Terminal status</b>
+          {mt5Terminals.length ? mt5Terminals.map(t => <div className="terminalRow" key={t.id}>
+            <strong>{t.label}</strong><span>{t.status === "online" ? "● ONLINE" : "○ " + t.status.toUpperCase()}</span>
+            <small>{t.broker_server || "Waiting for MT5 heartbeat"} · {t.login_masked || "Account not reported"} · {t.is_demo ? "Demo" : "Live"}</small>
+            {t.account_snapshot?.balance !== undefined && <small>Balance {t.account_snapshot.balance} {t.account_currency || ""} · Equity {t.account_snapshot.equity} · Free margin {t.account_snapshot.free_margin}</small>}
+            <small>Last heartbeat: {t.last_seen_at ? new Date(t.last_seen_at).toLocaleString() : "Not received"}</small>
+          </div>) : <p>No MT5 terminal registered yet.</p>}
+        </div>
+        <div className="notice"><ShieldCheck /><span><b>Execution safety:</b> the EA starts with execution disabled and has a 0.01-lot ceiling. Use a demo account first. A terminal is not connected until its heartbeat appears ONLINE.</span></div>
       </section>}
 
       {page === "Settings" && <section className="panel pagePanel">
@@ -852,7 +972,7 @@ export default function App() {
         <p>Change markets, entry models, APA cycles and timeframes from the Dashboard scanner controls.</p>
         <button type="button" className="scan" onClick={() => setPage("Dashboard")}>OPEN DASHBOARD SETTINGS</button>
       </section>}
-      <footer>PIPNEX AI · EARLY BUILD <span>Analysis only · No trades are placed</span></footer>
+      <footer>PIPNEX AI · EXECUTION BRIDGE BETA <span>MT5 orders require explicit approval</span><button type="button" className="textButton" onClick={() => supabase.auth.signOut()}>Sign out</button></footer>
     </main>
   );
 }
