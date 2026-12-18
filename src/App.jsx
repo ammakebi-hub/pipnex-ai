@@ -763,11 +763,12 @@ export default function App() {
               ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
               { ...pending, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[pending.timeframe] || "—"), status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
+            const symbolStillPending = Object.values(pendingRef.current).some(item => item.symbol === pending.symbol);
+            if (!symbolStillPending && apaEnabledRef.current) {
+              const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name);
+              if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
+            }
             if (Object.keys(pendingRef.current).length === 0) {
-              const apaResults = apaEnabledRef.current ? scanSymbolsRef.current.flatMap(item =>
-                evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
-              ) : [];
-              setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
               if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
               scanTimeoutRef.current = null;
               setBusy(false);
@@ -812,11 +813,14 @@ export default function App() {
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
             ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: data.candles.at(-1)?.close }))
           ]);
-          if (Object.keys(pendingRef.current).length === 0) {
-            const apaResults = apaEnabledRef.current ? scanSymbolsRef.current.flatMap(item =>
-              evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
-            ) : [];
+          // Publish each symbol's APA cycle as soon as its own timeframe data is complete.
+          // Other markets continue loading in the background; results already on screen remain visible.
+          const symbolStillPending = Object.values(pendingRef.current).some(item => item.symbol === pending.symbol);
+          if (!symbolStillPending && apaEnabledRef.current) {
+            const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name);
             if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
+          }
+          if (Object.keys(pendingRef.current).length === 0) {
             if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
             scanTimeoutRef.current = null;
             setBusy(false);
