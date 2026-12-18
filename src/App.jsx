@@ -633,7 +633,7 @@ export default function App() {
     if (error) setAuthMessage(error.message);
     else {
       setAuthStep("code");
-      setAuthMessage("A sign-in code has been requested. Check your email inbox and Spam/Junk.");
+      setAuthMessage("Check your email inbox or Spam/Junk for your free sign-in code. New users are registered automatically.");
     }
   };
 
@@ -1004,16 +1004,16 @@ export default function App() {
   if (authLoading) return <main className="shell"><section className="panel pagePanel"><h2>Loading Pipnex account…</h2></section></main>;
   if (!session) return (
     <main className="shell">
-      <header><div className="brand"><Radar /><div><b>PIPNEX <i>AI</i></b><small>SECURE ACCOUNT ACCESS</small></div></div></header>
+      <header><div className="brand"><Radar /><div><b>PIPNEX <i>AI</i></b><small>FREE ACCOUNT ACCESS</small></div></div></header>
       <section className="panel pagePanel">
-        <div className="head"><div><h2>Welcome to Pipnex AI</h2><p>Secure access to your scanner and MT5 dashboard.</p></div><ShieldCheck /></div>
-        <button className="scan" type="button" disabled={authLoading} onClick={signInWithGoogle}>CONTINUE WITH GOOGLE</button>
-        <div className="authDivider"><span>OR CONTINUE WITH EMAIL</span></div>
+        <div className="head"><div><h2>Get started for free</h2><p>Anyone can create an account. No password, subscription or payment required.</p></div><ShieldCheck /></div>
+        <button className="scan" type="button" disabled={authLoading} onClick={signInWithGoogle}>SIGN IN FREE WITH GOOGLE</button>
+        <div className="authDivider"><span>OR USE YOUR EMAIL</span></div>
         {authStep === "email" ? (
           <form onSubmit={handleAuth} className="authForm">
-            <label>Email address</label>
+            <label>Email address · new or existing account</label>
             <input type="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" />
-            <button className="scan" type="submit" disabled={authLoading}>{authLoading ? "SENDING CODE…" : "SEND EMAIL CODE"}</button>
+            <button className="scan" type="submit" disabled={authLoading}>{authLoading ? "SENDING CODE…" : "SEND FREE SIGN-IN CODE"}</button>
           </form>
         ) : (
           <form onSubmit={verifyEmailCode} className="authForm">
@@ -1026,7 +1026,7 @@ export default function App() {
         )}
         {authMessage && <div className="notice" role="status">{authMessage}</div>}
       </section>
-      <footer>PIPNEX AI · SECURE SIGN-IN</footer>
+      <footer>PIPNEX AI · FREE SIGN-UP & SIGN-IN</footer>
     </main>
   );
 
