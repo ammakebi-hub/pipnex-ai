@@ -231,24 +231,35 @@ function findHigherTimeframeLiquidity(item, candleCache) {
     { timeframe: 1440, label: "D1" }
   ];
   const pools = [];
+  const entry = Number(item.price);
   for (const frame of frames) {
     const candles = candleCache[item.symbol]?.[frame.timeframe] || [];
-    if (candles.length < 7) continue;
+    if (candles.length < 9 || !Number.isFinite(entry)) continue;
     const start = Math.max(2, candles.length - 82);
-    const end = candles.length - 2;
+    // A pivot needs two completed candles on its right to be confirmed.
+    const end = candles.length - 3;
     for (let i = start; i <= end; i++) {
-      const candle = candles[i];
+      const pivot = candles[i];
       const left = candles.slice(i - 2, i);
       const right = candles.slice(i + 1, i + 3);
       if (left.length !== 2 || right.length !== 2) continue;
-      if (item.direction === "BUY" && left.every(x => candle.high >= x.high) && right.every(x => candle.high >= x.high) && candle.high > 0) {
-        if (candle.high > Number(item.price)) pools.push({ price: candle.high, timeframe: frame.label, side: "buy-side" });
+
+      if (item.direction === "BUY" && pivot.high > entry &&
+          left.every(x => pivot.high >= x.high) && right.every(x => pivot.high >= x.high)) {
+        // Ignore a swing high if any later candle has already taken that liquidity.
+        const untouched = candles.slice(i + 1).every(x => x.high < pivot.high);
+        if (untouched) pools.push({ price: pivot.high, timeframe: frame.label, side: "buy-side", age: candles.length - 1 - i });
       }
-      if (item.direction === "SELL" && left.every(x => candle.low <= x.low) && right.every(x => candle.low <= x.low) && candle.low > 0) {
-        if (candle.low < Number(item.price)) pools.push({ price: candle.low, timeframe: frame.label, side: "sell-side" });
+
+      if (item.direction === "SELL" && pivot.low < entry &&
+          left.every(x => pivot.low <= x.low) && right.every(x => pivot.low <= x.low)) {
+        // Ignore a swing low if any later candle has already taken that liquidity.
+        const untouched = candles.slice(i + 1).every(x => x.low > pivot.low);
+        if (untouched) pools.push({ price: pivot.low, timeframe: frame.label, side: "sell-side", age: candles.length - 1 - i });
       }
     }
   }
+  // The nearest still-untouched opposing-side pool is the conservative target.
   pools.sort((a, b) => item.direction === "BUY" ? a.price - b.price : b.price - a.price);
   return pools[0] || null;
 }
@@ -278,7 +289,7 @@ function withRiskTargets(item, candleCache) {
     riskReward: `1:${Number(rr.toFixed(2))}`,
     targetLiquidity: liquidity.side,
     targetTimeframe: liquidity.timeframe,
-    targetReason: `Target is the nearest identified ${liquidity.side} liquidity pool on ${liquidity.timeframe}; available room is ${rr.toFixed(2)}R.`
+    targetReason: `Target is the nearest confirmed, still-untouched ${liquidity.side} swing liquidity on ${liquidity.timeframe}; available room is ${rr.toFixed(2)}R.`
   };
 }
 
