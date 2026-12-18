@@ -52,10 +52,10 @@ export function confirmApaWithSmc(candles, direction) {
     if (!(last.close < last.open && last.close < breakLevel && bodyRatio >= 0.5)) return null;
     const gapStart = last.high;
     const gapEnd = candles[sweepIndex].low;
-    if (!(gapEnd < gapStart)) return null;
+    if (!(gapStart < gapEnd)) return null;
     return {
       label: "SMC liquidity sweep → bearish displacement/MSS → bearish FVG",
-      zone: [gapEnd, gapStart],
+      zone: [gapStart, gapEnd],
       extreme: Math.max(...candles.slice(sweepIndex, lastIndex + 1).map(x => x.high)),
       sweepIndex,
       mssIndex: lastIndex
