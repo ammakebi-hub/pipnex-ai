@@ -211,9 +211,22 @@ function inspectModels(candles, enabledModels) {
   });
 }
 
+function applyTopDownValidation(results, candleCache) {
+  return results.map(item => {
+    const entryTimeframe = item.timeframe || (item.timeframeLabel === "M3" ? 3 : item.timeframeLabel === "M5" ? 5 : item.timeframeLabel === "M15" ? 15 : null);
+    if (![15, 5, 3].includes(entryTimeframe)) return item;
+    const candles = candleCache[item.symbol] || {};
+    const d1 = directionalBias(candles[1440]);
+    const h4 = directionalBias(candles[240]);
+    const h1 = directionalBias(candles[60]);
+    const aligned = Boolean(d1 && h4 && h1 && d1 === h4 && h4 === h1 && d1 === item.direction);
+    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1 && d1 === h4 && h4 === h1 ? d1 : null, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}` };
+  });
+}
+
 function selectStrongResults(results) {
-  const apa = results.filter(item => item.status === "STRONG CANDIDATE");
-  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe);
+  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned);
+  const smc = results.filter(item => item.status === "SETUP FOUND" && [15, 5, 3].includes(item.timeframe) && item.topDownAligned);
   const groups = new Map();
   for (const item of smc) {
     const key = `${item.symbol}|${item.timeframe}`;
@@ -238,7 +251,7 @@ export default function App() {
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
-  const [timeframes, setTimeframes] = useState([43200, 10080, 1440, 240, 60, 30, 15, 5, 3]);
+  const [timeframes, setTimeframes] = useState([15, 5, 3]);
   const [apaEnabled, setApaEnabled] = useState(true);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
@@ -334,7 +347,7 @@ export default function App() {
               const apaResults = apaEnabledRef.current ? scanSymbolsRef.current.flatMap(item =>
                 evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
               ) : [];
-              if (apaResults.length) setResults(old => [...old, ...apaResults]);
+              if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
               if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
               scanTimeoutRef.current = null;
               setBusy(false);
@@ -376,13 +389,13 @@ export default function App() {
           const analyses = pending.runSmc ? inspectModels(normalized, pending.models).filter(item => item.status === "SETUP FOUND") : [];
           setResults(old => [
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
-            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: data.candles.at(-1)?.close }))
+            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: data.candles.at(-1)?.close }))
           ]);
           if (Object.keys(pendingRef.current).length === 0) {
             const apaResults = apaEnabledRef.current ? scanSymbolsRef.current.flatMap(item =>
               evaluateApaCycles(candleCacheRef.current[item.symbol] || {}, item.symbol, item.name)
             ) : [];
-            if (apaResults.length) setResults(old => [...old, ...apaResults]);
+            if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
             if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
             scanTimeoutRef.current = null;
             setBusy(false);
@@ -475,7 +488,7 @@ export default function App() {
     const requiredApaTimeframes = apaEnabled
       ? [43200, 10080, 1440, 240, 60, 30, 15, 5, 3]
       : [];
-    const requestedTimeframes = [...new Set([...timeframes, ...requiredApaTimeframes])];
+    const requestedTimeframes = [...new Set([1440, 240, 60, ...timeframes, ...requiredApaTimeframes])];
     selected.forEach(symbol => {
       const market = MARKETS.find(item => item[0] === symbol);
       requestedTimeframes.forEach(timeframe => {
@@ -485,7 +498,7 @@ export default function App() {
         const request = {
           symbol, name: market ? market[1] : symbol, models: [...enabledModels],
           timeframe, sourceTimeframe, aggregatePeriod: synthetic ? timeframe : null,
-          runSmc: !synthetic, reqId
+          runSmc: !synthetic && [15, 5, 3].includes(timeframe), reqId
         };
         pendingRef.current[reqId] = request;
         requests.push(request);
@@ -565,11 +578,11 @@ export default function App() {
           <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M3 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
         </div>
         <div className="timeframePicker">
-          <span>ANALYSIS TIMEFRAMES</span>
+          <span>ENTRY TIMEFRAMES · HTF FILTER ALWAYS ON</span>
           <div>
-            {[{value:43200,label:"MN1"},{value:10080,label:"W1"},{value:1440,label:"D1"},{value:240,label:"H4"},{value:60,label:"H1"},{value:30,label:"M30"},{value:15,label:"M15"},{value:5,label:"M5"},{value:3,label:"M3"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
+            {[{value:15,label:"M15"},{value:5,label:"M5"},{value:3,label:"M3"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
           </div>
-          <small>Weekly and monthly candles are aggregated from daily candle history. SMC models run on selected native timeframes.</small>
+          <small>Every scan first checks D1 → H4 → H1 direction. Entry models run only on your selected M15, M5 and/or M3 charts. Signals opposing the higher-timeframe bias are hidden.</small>
         </div>
         <div className="controls">
           <button className="scan" disabled={busy || !selected.length || !timeframes.length} onClick={scan}>
@@ -580,7 +593,7 @@ export default function App() {
         {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Only same-direction SMC confirmations from at least two independent models and validated APA cycle candidates are displayed. Conflicting signals are hidden."}</span></div> :
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
-            <small>{result.symbol} · {result.cycle ? result.cycle + " · " : ""}{result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
+            <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} {result.price ? "· " + result.price : ""}</h3><p>{result.reason}</p>
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
