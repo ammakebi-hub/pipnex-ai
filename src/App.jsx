@@ -958,6 +958,15 @@ export default function App() {
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. A real entry needs trigger, retest and risk checks.</span></div>
       </section>
 
+      <section className="panel appDownloadPanel">
+        <div className="head"><div><h2>Pipnex AI for Android</h2><p>Install the mobile app on your Android phone.</p></div><span className="appVersion">ANDROID APK</span></div>
+        <div className="appDownloadActions">
+          <a className="apkDownload" href="https://github.com/ammakebi-hub/pipnex-ai/releases/download/android-apk/Pipnex-AI.apk">DOWNLOAD APK <span>↓</span></a>
+          <a className="apkSecondary" href="https://github.com/ammakebi-hub/pipnex-ai/actions/workflows/android-apk.yml">Build status</a>
+        </div>
+        <p className="appDownloadNote">If the APK release is not ready yet, check Build status. Install only the APK published from this Pipnex AI repository.</p>
+      </section>
+
       </>}
 
       {page === "Trades" && <section className="panel pagePanel">
