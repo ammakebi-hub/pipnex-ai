@@ -583,12 +583,27 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
+    const startGuestSession = async () => {
+      const { data: current } = await supabase.auth.getSession();
+      let nextSession = current.session;
+      if (!nextSession) {
+        // Give every browser its own private Supabase identity without asking for email/password.
+        const { data: guest, error } = await supabase.auth.signInAnonymously();
+        if (error) {
+          if (active) {
+            setAuthMessage("Secure guest connection is not enabled yet. In Supabase Dashboard, open Authentication → Sign In / Providers → Anonymous Sign-Ins and enable it.");
+            setAuthLoading(false);
+          }
+          return;
+        }
+        nextSession = guest.session;
+      }
       if (active) {
-        setSession(data.session);
+        setSession(nextSession);
         setAuthLoading(false);
       }
-    });
+    };
+    startGuestSession();
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       setAuthLoading(false);
@@ -1091,7 +1106,7 @@ export default function App() {
 
       {page === "Trades" && <section className="panel pagePanel">
         <div className="head"><div><h2>Trades & approvals</h2><p>Review a strong scanner setup before sending it to MT5.</p></div><ShieldCheck /></div>
-        {!session?.user && <div className="notice">The scanner is public. MT5 trade approvals are temporarily locked until secure sign-in is restored.</div>}
+        {!session?.user && <div className="notice">Preparing your private guest session. Trade approvals unlock when the secure connection is ready.</div>}
         {tradeActionMessage && <div className="notice">{tradeActionMessage}</div>}
         <div className="result">
           <b>Demo execution limit</b>
@@ -1117,7 +1132,8 @@ export default function App() {
 
       {page === "MT5" && <section className="panel pagePanel">
         <div className="head"><div><h2>MT5 execution bridge</h2><p>Connect the MT5 desktop terminal running on your VPS.</p></div><Wifi /></div>
-        {!session?.user && <div className="notice">Public access is enabled for scanning. MT5 token creation and execution remain locked until secure sign-in is restored.</div>}
+        {!session?.user && <div className="notice">Preparing a private guest connection for this browser. No email or password is required.</div>}
+        {authMessage && <div className="notice" role="status">{authMessage}</div>}
         <div className="notice"><ShieldCheck /><span><b>Secure setup:</b> Your MT5 password stays inside the MT5 terminal. Pipnex uses a separate bridge token. Only commands you approve in Pipnex are delivered to the EA.</span></div>
         <div className="result">
           <b>Step 1 · Create a terminal token</b>
@@ -1154,7 +1170,7 @@ export default function App() {
         <p>Change markets, entry models, APA cycles and timeframes from the Dashboard scanner controls.</p>
         <button type="button" className="scan" onClick={() => setPage("Dashboard")}>OPEN DASHBOARD SETTINGS</button>
       </section>}
-      <footer>PIPNEX AI · PUBLIC SCANNER <span>MT5 orders require secure sign-in and explicit approval</span></footer>
+      <footer>PIPNEX AI · PUBLIC SCANNER <span>Private guest identity · own MT5 terminal · explicit trade approval</span></footer>
     </main>
   );
 }
