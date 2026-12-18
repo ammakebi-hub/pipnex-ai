@@ -232,35 +232,74 @@ function findHigherTimeframeLiquidity(item, candleCache) {
   ];
   const pools = [];
   const entry = Number(item.price);
+
   for (const frame of frames) {
     const candles = candleCache[item.symbol]?.[frame.timeframe] || [];
     if (candles.length < 9 || !Number.isFinite(entry)) continue;
     const start = Math.max(2, candles.length - 82);
-    // A pivot needs two completed candles on its right to be confirmed.
     const end = candles.length - 3;
+    const recent = candles.slice(-21);
+    const averageRange = recent.reduce((sum, candle) => sum + Math.max(0, candle.high - candle.low), 0) / Math.max(1, recent.length);
+    // Cluster tolerance adapts to the instrument's recent volatility.
+    const tolerance = Math.max(Math.abs(entry) * 0.00015, averageRange * 0.12);
+    const pivots = [];
+
     for (let i = start; i <= end; i++) {
-      const pivot = candles[i];
+      const candle = candles[i];
       const left = candles.slice(i - 2, i);
       const right = candles.slice(i + 1, i + 3);
       if (left.length !== 2 || right.length !== 2) continue;
 
-      if (item.direction === "BUY" && pivot.high > entry &&
-          left.every(x => pivot.high >= x.high) && right.every(x => pivot.high >= x.high)) {
-        // Ignore a swing high if any later candle has already taken that liquidity.
-        const untouched = candles.slice(i + 1).every(x => x.high < pivot.high);
-        if (untouched) pools.push({ price: pivot.high, timeframe: frame.label, side: "buy-side", age: candles.length - 1 - i });
+      if (item.direction === "BUY" && candle.high > entry &&
+          left.every(x => candle.high >= x.high) && right.every(x => candle.high >= x.high)) {
+        pivots.push({ price: candle.high, index: i });
       }
-
-      if (item.direction === "SELL" && pivot.low < entry &&
-          left.every(x => pivot.low <= x.low) && right.every(x => pivot.low <= x.low)) {
-        // Ignore a swing low if any later candle has already taken that liquidity.
-        const untouched = candles.slice(i + 1).every(x => x.low > pivot.low);
-        if (untouched) pools.push({ price: pivot.low, timeframe: frame.label, side: "sell-side", age: candles.length - 1 - i });
+      if (item.direction === "SELL" && candle.low < entry &&
+          left.every(x => candle.low <= x.low) && right.every(x => candle.low <= x.low)) {
+        pivots.push({ price: candle.low, index: i });
       }
     }
+
+    const used = new Set();
+    for (let p = 0; p < pivots.length; p++) {
+      if (used.has(p)) continue;
+      const anchor = pivots[p];
+      const cluster = [];
+      for (let q = p; q < pivots.length; q++) {
+        if (!used.has(q) && Math.abs(pivots[q].price - anchor.price) <= tolerance) {
+          cluster.push({ ...pivots[q], pivotIndex: q });
+          used.add(q);
+        }
+      }
+
+      const lastIndex = Math.max(...cluster.map(point => point.index));
+      const level = cluster.reduce((sum, point) => sum + point.price, 0) / cluster.length;
+      const later = candles.slice(lastIndex + 1);
+      const swept = item.direction === "BUY"
+        ? later.some(candle => candle.high > level + tolerance)
+        : later.some(candle => candle.low < level - tolerance);
+      if (swept) continue;
+
+      pools.push({
+        price: level,
+        timeframe: frame.label,
+        side: item.direction === "BUY" ? "buy-side" : "sell-side",
+        touches: cluster.length,
+        poolType: cluster.length >= 2 ? (item.direction === "BUY" ? "equal highs" : "equal lows") : "swing liquidity",
+        tolerance
+      });
+    }
   }
-  // The nearest still-untouched opposing-side pool is the conservative target.
-  pools.sort((a, b) => item.direction === "BUY" ? a.price - b.price : b.price - a.price);
+
+  // Nearest valid untouched liquidity is the target; cluster labels expose stronger confluence.
+  pools.sort((a, b) => {
+    const distanceA = Math.abs(a.price - entry);
+    const distanceB = Math.abs(b.price - entry);
+    if (Math.abs(distanceA - distanceB) < Math.max(a.tolerance, b.tolerance) * 0.25) {
+      return b.touches - a.touches;
+    }
+    return distanceA - distanceB;
+  });
   return pools[0] || null;
 }
 
