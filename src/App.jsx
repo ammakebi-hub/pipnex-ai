@@ -699,7 +699,7 @@ export default function App() {
   };
 
   const queueSignalForMt5 = async (signal) => {
-    if (!session?.user) { setTradeActionMessage("MT5 execution is temporarily unavailable without sign-in. The public scanner remains available."); return; }
+    if (!session?.user) { setTradeActionMessage("Your private guest connection is still starting. Wait a moment, then try again."); return; }
     const terminal = mt5Terminals.find(item => item.status === "online");
     if (!terminal) { setTradeActionMessage("Connect an online MT5 terminal first."); return; }
     if (!terminal.is_demo) { setTradeActionMessage("Live-account execution is locked in this beta. Connect a demo account for the first execution test."); return; }
@@ -715,7 +715,7 @@ export default function App() {
   };
 
   const approveMt5Command = async (id) => {
-    if (!session?.user) { setTradeActionMessage("Sign-in is required to approve MT5 commands."); return; }
+    if (!session?.user) { setTradeActionMessage("Your private guest connection is unavailable. Reopen the app and retry."); return; }
     const { error } = await supabase.from("pipnex_mt5_commands")
       .update({ status: "approved", approved_at: new Date().toISOString() })
       .eq("id", id).eq("status", "awaiting_approval");
@@ -723,14 +723,14 @@ export default function App() {
   };
 
   const rejectMt5Command = async (id) => {
-    if (!session?.user) { setTradeActionMessage("Sign-in is required to manage MT5 commands."); return; }
+    if (!session?.user) { setTradeActionMessage("Your private guest connection is unavailable. Reopen the app and retry."); return; }
     const { error } = await supabase.from("pipnex_mt5_commands")
       .update({ status: "rejected" }).eq("id", id).eq("status", "awaiting_approval");
     setTradeActionMessage(error ? error.message : "Trade command rejected.");
   };
 
   const connectMt5Terminal = async () => {
-    if (!session?.user) { setAuthMessage("MT5 terminal connection requires secure sign-in. The scanner is open without login."); return; }
+    if (!session?.user) { setAuthMessage("Your private guest connection is still starting. Wait a moment and try again."); return; }
     setMt5Busy(true);
     setAuthMessage("");
     const { data, error } = await supabase.functions.invoke("mt5-bridge", {
@@ -1107,6 +1107,7 @@ export default function App() {
       {page === "Trades" && <section className="panel pagePanel">
         <div className="head"><div><h2>Trades & approvals</h2><p>Review a strong scanner setup before sending it to MT5.</p></div><ShieldCheck /></div>
         {!session?.user && <div className="notice">Preparing your private guest session. Trade approvals unlock when the secure connection is ready.</div>}
+        {authMessage && <div className="notice" role="status">{authMessage}</div>}
         {tradeActionMessage && <div className="notice">{tradeActionMessage}</div>}
         <div className="result">
           <b>Demo execution limit</b>
@@ -1138,7 +1139,7 @@ export default function App() {
         <div className="result">
           <b>Step 1 · Create a terminal token</b>
           <p>Generate a one-time token for your VPS Expert Advisor.</p>
-          <button className="scan" type="button" disabled={mt5Busy} onClick={connectMt5Terminal}>{mt5Busy ? "CREATING…" : "GENERATE MT5 BRIDGE TOKEN"}</button>
+          <button className="scan" type="button" disabled={mt5Busy || authLoading || !session?.user} onClick={connectMt5Terminal}>{mt5Busy ? "CREATING…" : authLoading || !session?.user ? "PREPARING SECURE CONNECTION…" : "GENERATE MT5 BRIDGE TOKEN"}</button>
           {bridgeToken && <div className="tokenBox"><b>Copy this token now — it is shown once.</b><code>{bridgeToken}</code><button type="button" onClick={() => navigator.clipboard.writeText(bridgeToken)}>COPY TOKEN</button></div>}
         </div>
         <div className="result">
