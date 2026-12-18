@@ -371,7 +371,7 @@ function findHigherTimeframeLiquidity(item, candleCache) {
   return pools[0] || null;
 }
 
-function withRiskTargets(item, candleCache) {
+function withRiskTargets(item, candleCache, liveQuotes = {}) {
   const entry = Number(item.price);
   let stop = Number(item.invalidation);
   if (!Number.isFinite(stop) && item.entryCandle) {
@@ -381,6 +381,16 @@ function withRiskTargets(item, candleCache) {
   const risk = Math.abs(entry - stop);
   if (!Number.isFinite(risk) || risk <= 0) return null;
   if ((item.direction === "BUY" && stop >= entry) || (item.direction === "SELL" && stop <= entry)) return null;
+
+  // Never publish a historical candle close as a live entry. Require a fresh
+  // Deriv quote and invalidate the candidate if price has moved too far from
+  // the setup's planned entry or has already crossed its structural stop.
+  const liveQuote = Number(liveQuotes[item.symbol]);
+  if (!Number.isFinite(liveQuote)) return null;
+  const liveDrift = Math.abs(liveQuote - entry);
+  if (item.direction === "BUY" && liveQuote <= stop) return null;
+  if (item.direction === "SELL" && liveQuote >= stop) return null;
+  if (liveDrift > risk * 0.5) return null;
 
   const liquidity = findHigherTimeframeLiquidity(item, candleCache);
   if (!liquidity) return null;
@@ -402,7 +412,7 @@ function withRiskTargets(item, candleCache) {
   };
 }
 
-function selectStrongResults(results, candleCache) {
+function selectStrongResults(results, candleCache, liveQuotes = {}) {
   const candidates = [];
   const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned);
   const apaGroups = new Map();
@@ -413,7 +423,7 @@ function selectStrongResults(results, candleCache) {
   }
   for (const group of apaGroups.values()) {
     const base = group[0];
-    const targeted = withRiskTargets(base, candleCache);
+    const targeted = withRiskTargets(base, candleCache, liveQuotes);
     if (!targeted) continue;
     candidates.push({
       ...targeted,
@@ -879,7 +889,7 @@ export default function App() {
     old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]
   );
 
-  const visibleResults = selectStrongResults(results, candleCacheRef.current);
+  const visibleResults = selectStrongResults(results, candleCacheRef.current, ticks);
 
   const upload = event => setPics(Array.from(event.target.files || []).slice(0, 2).map(file => ({
     name: file.name, url: URL.createObjectURL(file)
