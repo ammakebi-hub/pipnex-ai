@@ -150,8 +150,8 @@ function detectLiquiditySweep(c) {
 
 
 function detectTrendlineLiquidity(c) {
-  if (c.length < 30) return WAIT("Trendline liquidity", "Need at least 30 candles to confirm two independent swing points.");
-  const end = c.length - 2; // use completed candles only
+  if (c.length < 30) return WAIT("Trendline liquidity", "Need at least 30 candles to confirm swing points and liquidity context.");
+  const end = c.length - 2; // pivot confirmation excludes the newest two bars
   const start = Math.max(2, end - 70);
   const lows = [], highs = [];
   for (let i = start; i <= end; i++) {
@@ -163,33 +163,52 @@ function detectTrendlineLiquidity(c) {
   const last = c.at(-1), previous = c.at(-2);
   const avgRange = c.slice(-20).reduce((sum, x) => sum + Math.max(0, x.high - x.low), 0) / 20;
   const tolerance = Math.max(avgRange * 0.12, Math.abs(last.close) * 0.00008);
-  const supports = lows.filter((p, i) => i > 0 && p.index < end - 1).slice(-6);
-  const resistances = highs.filter((p, i) => i > 0 && p.index < end - 1).slice(-6);
+  const body = Math.abs(last.close - last.open);
+  const candleRange = Math.max(last.high - last.low, Number.EPSILON);
+  const displacement = body / candleRange >= 0.45;
 
-  // Rising support: two higher swing lows; current candle raids below the projected line then reclaims it.
+  // A trendline is only considered after two confirmed pivots establish its slope.
+  const supports = lows.filter(p => p.index < end - 1).slice(-8);
+  const resistances = highs.filter(p => p.index < end - 1).slice(-8);
+
   for (let a = supports.length - 1; a >= 1; a--) {
     const p1 = supports[a - 1], p2 = supports[a];
     if (p2.price <= p1.price || p2.index <= p1.index) continue;
     const slope = (p2.price - p1.price) / (p2.index - p1.index);
     const lineNow = p2.price + slope * (c.length - 1 - p2.index);
     const linePrev = p2.price + slope * (c.length - 2 - p2.index);
-    if (last.low < lineNow - tolerance * 0.15 && last.close > lineNow && last.close > last.open && previous.close >= linePrev - tolerance) {
-      return { model: "Trendline liquidity", status: "SETUP FOUND", direction: "BUY", reason: "Price swept below a rising support trendline and reclaimed it with a bullish close. The line is anchored by two confirmed higher swing lows.", trigger: "Wait for a bullish lower-timeframe structure shift or a retest that holds above the reclaimed trendline.", invalidation: Math.min(last.low, lineNow - tolerance), trendline: "Rising support", trendlinePrice: lineNow, anchorPoints: [p1, p2] };
+    const internal = lows.filter(p => p.index > p2.index && p.index < c.length - 2);
+    const inducement = internal.at(-1);
+    const inducementSwept = Boolean(inducement && last.low < inducement.price && last.close > inducement.price);
+    const equalLowTouches = lows.filter(p => p.index >= p2.index && Math.abs(p.price - lineNow) <= tolerance * 2).length;
+    const equalLowPool = equalLowTouches >= 2;
+    const liquidityConfluence = inducementSwept || equalLowPool;
+    const sweptLine = last.low < lineNow - tolerance * 0.15 && last.close > lineNow;
+    if (sweptLine && last.close > last.open && displacement && previous.close >= linePrev - tolerance && liquidityConfluence) {
+      const source = inducementSwept ? "inducement low was raided" : "multiple trendline lows formed a liquidity pool";
+      return { model: "Trendline liquidity", status: "SETUP FOUND", direction: "BUY", reason: "Rising support was swept and reclaimed with bullish displacement; " + source + ". The line is anchored by two confirmed higher swing lows.", trigger: "Wait for bullish MSS/BOS on the entry timeframe, then a retest that holds above the reclaimed level. Do not enter on the sweep candle alone.", invalidation: Math.min(last.low, lineNow - tolerance), trendline: "Rising support", trendlinePrice: lineNow, anchorPoints: [p1, p2], liquidityConfluence: inducementSwept ? "Inducement sweep" : "Trendline equal-low pool", liquidityTouches: equalLowTouches, displacementRatio: Number((body / candleRange).toFixed(2)) };
     }
   }
 
-  // Falling resistance: two lower swing highs; current candle raids above the projected line then rejects.
   for (let a = resistances.length - 1; a >= 1; a--) {
     const p1 = resistances[a - 1], p2 = resistances[a];
     if (p2.price >= p1.price || p2.index <= p1.index) continue;
     const slope = (p2.price - p1.price) / (p2.index - p1.index);
     const lineNow = p2.price + slope * (c.length - 1 - p2.index);
     const linePrev = p2.price + slope * (c.length - 2 - p2.index);
-    if (last.high > lineNow + tolerance * 0.15 && last.close < lineNow && last.close < last.open && previous.close <= linePrev + tolerance) {
-      return { model: "Trendline liquidity", status: "SETUP FOUND", direction: "SELL", reason: "Price swept above a falling resistance trendline and rejected it with a bearish close. The line is anchored by two confirmed lower swing highs.", trigger: "Wait for a bearish lower-timeframe structure shift or a retest that holds below the rejected trendline.", invalidation: Math.max(last.high, lineNow + tolerance), trendline: "Falling resistance", trendlinePrice: lineNow, anchorPoints: [p1, p2] };
+    const internal = highs.filter(p => p.index > p2.index && p.index < c.length - 2);
+    const inducement = internal.at(-1);
+    const inducementSwept = Boolean(inducement && last.high > inducement.price && last.close < inducement.price);
+    const equalHighTouches = highs.filter(p => p.index >= p2.index && Math.abs(p.price - lineNow) <= tolerance * 2).length;
+    const equalHighPool = equalHighTouches >= 2;
+    const liquidityConfluence = inducementSwept || equalHighPool;
+    const sweptLine = last.high > lineNow + tolerance * 0.15 && last.close < lineNow;
+    if (sweptLine && last.close < last.open && displacement && previous.close <= linePrev + tolerance && liquidityConfluence) {
+      const source = inducementSwept ? "inducement high was raided" : "multiple trendline highs formed a liquidity pool";
+      return { model: "Trendline liquidity", status: "SETUP FOUND", direction: "SELL", reason: "Falling resistance was swept and rejected with bearish displacement; " + source + ". The line is anchored by two confirmed lower swing highs.", trigger: "Wait for bearish MSS/BOS on the entry timeframe, then a retest that holds below the rejected level. Do not enter on the sweep candle alone.", invalidation: Math.max(last.high, lineNow + tolerance), trendline: "Falling resistance", trendlinePrice: lineNow, anchorPoints: [p1, p2], liquidityConfluence: inducementSwept ? "Inducement sweep" : "Trendline equal-high pool", liquidityTouches: equalHighTouches, displacementRatio: Number((body / candleRange).toFixed(2)) };
     }
   }
-  return WAIT("Trendline liquidity", "No confirmed two-pivot trendline sweep and reclaim/rejection on the latest completed candle.");
+  return WAIT("Trendline liquidity", "No trendline raid with a reclaim/rejection, displacement, and inducement or equal-high/low liquidity confluence.");
 }
 
 function detectStructure(c) {
