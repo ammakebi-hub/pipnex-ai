@@ -390,17 +390,24 @@ function withRiskTargets(item, candleCache, liveQuotes = {}) {
   const liveDrift = Math.abs(liveQuote - entry);
   if (item.direction === "BUY" && liveQuote <= stop) return null;
   if (item.direction === "SELL" && liveQuote >= stop) return null;
+  // A setup is stale once price has travelled more than half its original risk.
   if (liveDrift > risk * 0.5) return null;
 
-  const liquidity = findHigherTimeframeLiquidity(item, candleCache);
+  // Recalculate risk and reward from the executable live quote, never the old candle close.
+  const liveEntry = liveQuote;
+  const liveRisk = Math.abs(liveEntry - stop);
+  if (!Number.isFinite(liveRisk) || liveRisk <= 0) return null;
+  if ((item.direction === "BUY" && stop >= liveEntry) || (item.direction === "SELL" && stop <= liveEntry)) return null;
+
+  const liquidity = findHigherTimeframeLiquidity({ ...item, price: liveEntry }, candleCache);
   if (!liquidity) return null;
-  const reward = item.direction === "BUY" ? liquidity.price - entry : entry - liquidity.price;
-  const rr = reward / risk;
+  const reward = item.direction === "BUY" ? liquidity.price - liveEntry : liveEntry - liquidity.price;
+  const rr = reward / liveRisk;
   // Only keep trades with at least 2.5R of clear room to the nearest HTF liquidity pool.
   if (!Number.isFinite(rr) || rr < 2.5) return null;
   return {
     ...item,
-    entryPrice: entry,
+    entryPrice: liveEntry,
     stopLoss: stop,
     takeProfit: liquidity.price,
     riskReward: `1:${Number(rr.toFixed(2))}`,
@@ -408,7 +415,7 @@ function withRiskTargets(item, candleCache, liveQuotes = {}) {
     targetTimeframe: liquidity.timeframe,
     targetPoolType: liquidity.poolType,
     targetTouches: liquidity.touches,
-    targetReason: `Target is the nearest confirmed, still-untouched ${liquidity.poolType} (${liquidity.side}) on ${liquidity.timeframe}; ${liquidity.touches} pivot touch(es), available room ${rr.toFixed(2)}R.`
+    targetReason: `Target is the nearest confirmed, still-untouched ${liquidity.poolType} (${liquidity.side}) on ${liquidity.timeframe}; ${liquidity.touches} pivot touch(es), available room ${rr.toFixed(2)}R from the live quote.`
   };
 }
 
@@ -447,7 +454,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}) {
     // Require at least two independent SMC models to agree on the same symbol, timeframe and direction.
     if (directions.size !== 1 || uniqueModels.length < 2) continue;
     const base = group.find(item => item.modelId === "trendline") || group[0];
-    const targeted = withRiskTargets(base, candleCache);
+    const targeted = withRiskTargets(base, candleCache, liveQuotes);
     if (!targeted) continue;
     candidates.push({
       ...targeted,
