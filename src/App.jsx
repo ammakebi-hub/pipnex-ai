@@ -97,8 +97,8 @@ function apaLE(c){
   const last=c.at(-1), prior=c.slice(-16,-1), hi=Math.max(...prior.map(x=>x.high)), lo=Math.min(...prior.map(x=>x.low)), p=apaPivots(c);
   const sh=p.highs.filter(x=>x.i<c.length-1).at(-1), sl=p.lows.filter(x=>x.i<c.length-1).at(-1);
   const body=Math.abs(last.close-last.open), range=Math.max(last.high-last.low,Number.EPSILON);
-  if(last.low<lo&&last.close>lo&&last.close>last.open&&body/range>=.35&&sh&&last.close>sh.p)return {direction:"BUY",fmd:last.low};
-  if(last.high>hi&&last.close<hi&&last.close<last.open&&body/range>=.35&&sl&&last.close<sl.p)return {direction:"SELL",fmd:last.high};
+  if(last.low<lo&&last.close>lo&&last.close>last.open&&body/range>=.35&&sh&&last.close>sh.p)return {direction:"BUY",sweepExtreme:last.low};
+  if(last.high>hi&&last.close<hi&&last.close<last.open&&body/range>=.35&&sl&&last.close<sl.p)return {direction:"SELL",sweepExtreme:last.high};
   return null;
 }
 function apaFlip(c,multi){
@@ -119,6 +119,37 @@ function apaFlip(c,multi){
   }
   return null;
 }
+// SMC confirmation layer for provisional APA structure candidates.
+// This does not redefine original APA: it requires a completed liquidity raid,
+// displacement/MSS and a fresh three-candle imbalance before a candidate can publish.
+function confirmApaWithSmc(c,direction){
+  if(!c||c.length<25)return null;
+  const last=c.at(-1), prior=c.slice(-21,-1);
+  const priorHigh=Math.max(...prior.map(x=>x.high));
+  const priorLow=Math.min(...prior.map(x=>x.low));
+  const pivots=apaPivots(c);
+  const swingHigh=pivots.highs.filter(x=>x.i<c.length-1).at(-1);
+  const swingLow=pivots.lows.filter(x=>x.i<c.length-1).at(-1);
+  const range=Math.max(last.high-last.low,Number.EPSILON);
+  const displacement=Math.abs(last.close-last.open)/range>=0.5;
+  const recent=c.slice(-6);
+  let imbalance=null;
+  for(let i=recent.length-1;i>=2;i--){
+    const a=recent[i-2],z=recent[i];
+    if(direction==="BUY"&&z.low>a.high){imbalance=[a.high,z.low];break;}
+    if(direction==="SELL"&&z.high<a.low){imbalance=[z.high,a.low];break;}
+  }
+  if(direction==="BUY"){
+    if(!(last.low<priorLow&&last.close>priorLow&&last.close>last.open&&displacement&&swingHigh&&last.close>swingHigh.p&&imbalance))return null;
+    return {label:"SMC sweep + bullish MSS + FVG",zone:imbalance,extreme:last.low};
+  }
+  if(direction==="SELL"){
+    if(!(last.high>priorHigh&&last.close<priorHigh&&last.close<last.open&&displacement&&swingLow&&last.close<swingLow.p&&imbalance))return null;
+    return {label:"SMC sweep + bearish MSS + FVG",zone:imbalance,extreme:last.high};
+  }
+  return null;
+}
+
 function apaModuleSignal(id,d){
   if(id==="apa-shift"){
     const area=apaShift(d.constant); if(!area||!apaZoneTouched(d.context,area.formation))return null;
@@ -129,7 +160,7 @@ function apaModuleSignal(id,d){
   if(id==="apa-flip1"){
     const flip=apaFlip(d.context,false), le=apaLE(d.mid);
     if(!flip||!le||le.direction!==flip.direction)return null;
-    return {direction:flip.direction,invalidation:le.fmd,zone:flip.zone,reason:"H4-or-higher flip level with more than two touches broke; its single-candle pre-break structure is confirmed by liquidity consumption/engineering."};
+    return {direction:flip.direction,invalidation:le.sweepExtreme,zone:flip.zone,reason:"H4-or-higher flip level with more than two touches broke; its single-candle pre-break structure is confirmed by liquidity consumption/engineering."};
   }
   if(id==="apa-flip2"){
     const flip=apaFlip(d.context,true); if(!flip||!d.higher?.length)return null;
@@ -145,14 +176,14 @@ function apaModuleSignal(id,d){
     const area=apaShift(d.constant); if(!area||!apaZoneTouched(d.context,area.formation))return null;
     const first=apaLE(d.context), second=apaLE(d.mid);
     if(!first||!second||first.direction!==area.direction||second.direction!==area.direction)return null;
-    return {direction:area.direction,invalidation:second.fmd,zone:area.formation,reason:"Constant-timeframe AOL was tapped; liquidity engineering was confirmed on both coordinated situational timeframes with thrust/re-entry, FMD and CHOCH."};
+    return {direction:area.direction,invalidation:second.sweepExtreme,zone:area.formation,reason:"Constant-timeframe AOL was tapped; liquidity engineering was confirmed on both coordinated situational timeframes with thrust/re-entry and a structural sweep extreme."};
   }
   return null;
 }
 function evaluateApaCycles(candleMap,symbol,name){
   const out=[], cycles=[
     {label:"APA Weekly Cycle",biasTf:10080,contextTf:240,midTf:30,entryTf:5,finalTf:3,ftaTf:1440,higherTf:1440,fta:[1440,60]},
-    {label:"APA Monthly Cycle",biasTf:43200,contextTf:1440,midTf:60,entryTf:15,finalTf:5,ftaTf:10080,higherTf:10080,fta:[10080,240]}
+    {label:"APA Monthly Cycle",biasTf:43200,contextTf:1440,midTf:60,entryTf:15,finalTf:3,ftaTf:10080,higherTf:10080,fta:[10080,240]}
   ];
   for(const cycle of cycles){
     const bias=directionalBias(candleMap[cycle.biasTf]);
@@ -163,7 +194,9 @@ function evaluateApaCycles(candleMap,symbol,name){
     for(const module of APA_MODULES){
       const sig=apaModuleSignal(module.id,data);
       if(!sig||sig.direction!==bias||!Number.isFinite(sig.invalidation))continue;
-      out.push({symbol,name,model:module.label,modelId:module.id,cycle:cycle.label,timeframeLabel:TF_LABEL[cycle.finalTf],timeframe:cycle.finalTf,direction:bias,status:"STRONG CANDIDATE",reason:sig.reason+" Cycle bias is aligned and no opposing FTA bias was detected.",trigger:"Verify the marked APA formation and invalidation X before execution.",price:data.final.at(-1).close,entryCandle:data.final.at(-1),invalidation:sig.invalidation,invalidationLabel:"APA INVALIDATION X",invalidationReason:"A completed candle closing through this module's formation/FMD invalidation level invalidates the setup.",zone:sig.zone});
+      const smc=confirmApaWithSmc(data.final,sig.direction);
+      if(!smc)continue;
+      out.push({symbol,name,model:module.label,modelId:module.id,cycle:cycle.label,timeframeLabel:TF_LABEL[cycle.finalTf],timeframe:cycle.finalTf,direction:bias,status:"STRONG CANDIDATE",reason:sig.reason+" SMC confirmation: "+smc.label+". Cycle bias is aligned and no opposing FTA bias was detected. APA pattern geometry remains a provisional automated interpretation.",trigger:"APA structure candidate passed a lower-timeframe SMC sweep, displacement/MSS and FVG check. Verify the original APA formation visually before execution.",price:data.final.at(-1).close,entryCandle:data.final.at(-1),invalidation:sig.invalidation,invalidationLabel:"STRUCTURAL INVALIDATION X",invalidationReason:"The setup is invalid if price breaches the marked structural sweep extreme or APA formation boundary.",zone:sig.zone,smcConfirmation:smc.label,smcZone:smc.zone});
     }
   }
   return out;
@@ -1096,7 +1129,7 @@ export default function App() {
         <div className="timeframePicker">
           <span>APA TOP-DOWN CYCLES</span>
           <div><button type="button" className={apaEnabled ? "timeChip active" : "timeChip"} onClick={() => setApaEnabled(value => !value)}>{apaEnabled ? "✓ APA CYCLES ON" : "+ APA CYCLES OFF"}</button></div>
-          <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M5 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
+          <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M3 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
         </div>
         <div className="timeframePicker">
           <span>ENTRY TIMEFRAMES · HTF FILTER ALWAYS ON</span>
@@ -1127,7 +1160,7 @@ export default function App() {
             {result.liquidityConfluence && <div className="resultMeta"><b>Liquidity confluence:</b> {result.liquidityConfluence}{result.liquidityTouches ? ` · ${result.liquidityTouches} touches` : ""}</div>}
             {result.invalidation !== undefined && <div className="resultMeta invalidationX"><b>✕ {result.invalidationLabel || "INVALIDATION X"}:</b> {result.invalidation}<small>{result.invalidationReason || "A completed candle crossing this structural level invalidates the setup."}</small></div>}
           </article>)}</div>}
-        <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. A real entry needs trigger, retest and risk checks.</span></div>
+        <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. APA candidates also require SMC sweep, displacement/MSS and FVG confirmation; visually verify provisional APA formations before execution.</span></div>
       </section>
 
       <section className="panel appDownloadPanel">
