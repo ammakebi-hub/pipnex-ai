@@ -16,6 +16,7 @@ const ENDPOINTS = [
 
 const ENTRY_MODELS = [
   { id: "sweep", label: "Liquidity sweep" },
+  { id: "trendline", label: "Trendline liquidity" },
   { id: "structure", label: "BOS / MSS" },
   { id: "fvg", label: "Fair value gap" },
   { id: "orderblock", label: "Order block" },
@@ -147,6 +148,50 @@ function detectLiquiditySweep(c) {
   return WAIT("Liquidity sweep", "No completed sweep-and-reclaim of the prior 20-candle range.");
 }
 
+
+function detectTrendlineLiquidity(c) {
+  if (c.length < 30) return WAIT("Trendline liquidity", "Need at least 30 candles to confirm two independent swing points.");
+  const end = c.length - 2; // use completed candles only
+  const start = Math.max(2, end - 70);
+  const lows = [], highs = [];
+  for (let i = start; i <= end; i++) {
+    const left = c.slice(i - 2, i), right = c.slice(i + 1, i + 3);
+    if (left.length !== 2 || right.length !== 2) continue;
+    if (left.every(x => c[i].low < x.low) && right.every(x => c[i].low <= x.low)) lows.push({ index: i, price: c[i].low });
+    if (left.every(x => c[i].high > x.high) && right.every(x => c[i].high >= x.high)) highs.push({ index: i, price: c[i].high });
+  }
+  const last = c.at(-1), previous = c.at(-2);
+  const avgRange = c.slice(-20).reduce((sum, x) => sum + Math.max(0, x.high - x.low), 0) / 20;
+  const tolerance = Math.max(avgRange * 0.12, Math.abs(last.close) * 0.00008);
+  const supports = lows.filter((p, i) => i > 0 && p.index < end - 1).slice(-6);
+  const resistances = highs.filter((p, i) => i > 0 && p.index < end - 1).slice(-6);
+
+  // Rising support: two higher swing lows; current candle raids below the projected line then reclaims it.
+  for (let a = supports.length - 1; a >= 1; a--) {
+    const p1 = supports[a - 1], p2 = supports[a];
+    if (p2.price <= p1.price || p2.index <= p1.index) continue;
+    const slope = (p2.price - p1.price) / (p2.index - p1.index);
+    const lineNow = p2.price + slope * (c.length - 1 - p2.index);
+    const linePrev = p2.price + slope * (c.length - 2 - p2.index);
+    if (last.low < lineNow - tolerance * 0.15 && last.close > lineNow && last.close > last.open && previous.close >= linePrev - tolerance) {
+      return { model: "Trendline liquidity", status: "SETUP FOUND", direction: "BUY", reason: "Price swept below a rising support trendline and reclaimed it with a bullish close. The line is anchored by two confirmed higher swing lows.", trigger: "Wait for a bullish lower-timeframe structure shift or a retest that holds above the reclaimed trendline.", invalidation: Math.min(last.low, lineNow - tolerance), trendline: "Rising support", trendlinePrice: lineNow, anchorPoints: [p1, p2] };
+    }
+  }
+
+  // Falling resistance: two lower swing highs; current candle raids above the projected line then rejects.
+  for (let a = resistances.length - 1; a >= 1; a--) {
+    const p1 = resistances[a - 1], p2 = resistances[a];
+    if (p2.price >= p1.price || p2.index <= p1.index) continue;
+    const slope = (p2.price - p1.price) / (p2.index - p1.index);
+    const lineNow = p2.price + slope * (c.length - 1 - p2.index);
+    const linePrev = p2.price + slope * (c.length - 2 - p2.index);
+    if (last.high > lineNow + tolerance * 0.15 && last.close < lineNow && last.close < last.open && previous.close <= linePrev + tolerance) {
+      return { model: "Trendline liquidity", status: "SETUP FOUND", direction: "SELL", reason: "Price swept above a falling resistance trendline and rejected it with a bearish close. The line is anchored by two confirmed lower swing highs.", trigger: "Wait for a bearish lower-timeframe structure shift or a retest that holds below the rejected trendline.", invalidation: Math.max(last.high, lineNow + tolerance), trendline: "Falling resistance", trendlinePrice: lineNow, anchorPoints: [p1, p2] };
+    }
+  }
+  return WAIT("Trendline liquidity", "No confirmed two-pivot trendline sweep and reclaim/rejection on the latest completed candle.");
+}
+
 function detectStructure(c) {
   if (c.length < 25) return WAIT("BOS / MSS", "Need at least 25 candles.");
   const last = c.at(-1), prior = c.slice(-10, -1);
@@ -201,7 +246,7 @@ function detectRetest(c) {
   return WAIT("Break & retest", "No recent breakout followed by a confirmed retest close.");
 }
 
-const MODEL_DETECTORS = { sweep: detectLiquiditySweep, structure: detectStructure, fvg: detectFVG, orderblock: detectOrderBlock, retest: detectRetest };
+const MODEL_DETECTORS = { sweep: detectLiquiditySweep, trendline: detectTrendlineLiquidity, structure: detectStructure, fvg: detectFVG, orderblock: detectOrderBlock, retest: detectRetest };
 function inspectModels(candles, enabledModels) {
   return enabledModels.map(id => {
     const definition = ENTRY_MODELS.find(item => item.id === id);
