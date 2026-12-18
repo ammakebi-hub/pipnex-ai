@@ -542,7 +542,8 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
+  const [authCode, setAuthCode] = useState("");
+  const [authStep, setAuthStep] = useState("email");
   const [authMode, setAuthMode] = useState("signin");
   const [authMessage, setAuthMessage] = useState("");
   const [mt5Terminals, setMt5Terminals] = useState([]);
@@ -621,32 +622,65 @@ export default function App() {
     event.preventDefault();
     setAuthMessage("");
     setAuthLoading(true);
-    const result = authMode === "signup"
-      ? await supabase.auth.signUp({
-          email: authEmail,
-          password: authPassword,
-          options: { emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/" }
-        })
-      : await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword });
-    setAuthLoading(false);
-    if (result.error) setAuthMessage(result.error.message);
-    else if (authMode === "signup" && !result.data.session) setAuthMessage("Account request received. If confirmation is enabled, check your inbox and Spam/Junk. You can request another email below.");
-    else setAuthMessage("Signed in successfully.");
-  };
-
-  const resendConfirmation = async () => {
-    if (!authEmail.trim()) { setAuthMessage("Enter your email address first."); return; }
-    setAuthLoading(true);
-    setAuthMessage("");
-    const { error } = await supabase.auth.resend({
-      type: "signup",
+    const { error } = await supabase.auth.signInWithOtp({
       email: authEmail.trim(),
-      options: { emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/" }
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/"
+      }
     });
     setAuthLoading(false);
-    setAuthMessage(error
-      ? "Resend failed: " + error.message
-      : "If this account is awaiting confirmation, a new confirmation email has been requested. Check Inbox and Spam/Junk.");
+    if (error) setAuthMessage(error.message);
+    else {
+      setAuthStep("code");
+      setAuthMessage("A sign-in code has been requested. Check your email inbox and Spam/Junk.");
+    }
+  };
+
+  const verifyEmailCode = async (event) => {
+    event.preventDefault();
+    setAuthLoading(true);
+    setAuthMessage("");
+    const { error } = await supabase.auth.verifyOtp({
+      email: authEmail.trim(),
+      token: authCode.trim(),
+      type: "email"
+    });
+    setAuthLoading(false);
+    if (error) setAuthMessage(error.message);
+    else setAuthMessage("Email verified. Signing you in…");
+  };
+
+  const signInWithGoogle = async () => {
+    setAuthLoading(true);
+    setAuthMessage("");
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: "https://baabc8bd.pipnex-ai.pages.dev/" }
+    });
+    if (error) {
+      setAuthLoading(false);
+      setAuthMessage(error.message);
+    }
+  };
+
+  const resendEmailCode = async () => {
+    if (!authEmail.trim()) {
+      setAuthMessage("Enter your email address first.");
+      setAuthStep("email");
+      return;
+    }
+    setAuthLoading(true);
+    setAuthMessage("");
+    const { error } = await supabase.auth.signInWithOtp({
+      email: authEmail.trim(),
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/"
+      }
+    });
+    setAuthLoading(false);
+    setAuthMessage(error ? error.message : "A new sign-in code has been requested. Check your inbox.");
   };
 
   const queueSignalForMt5 = async (signal) => {
@@ -972,17 +1006,25 @@ export default function App() {
     <main className="shell">
       <header><div className="brand"><Radar /><div><b>PIPNEX <i>AI</i></b><small>SECURE ACCOUNT ACCESS</small></div></div></header>
       <section className="panel pagePanel">
-        <div className="head"><div><h2>{authMode === "signin" ? "Sign in" : "Create account"}</h2><p>Sign in to access your scanner and MT5 execution bridge.</p></div><ShieldCheck /></div>
-        <form onSubmit={handleAuth} className="authForm">
-          <label>Email</label>
-          <input type="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" />
-          <label>Password</label>
-          <input type="password" value={authPassword} onChange={e => setAuthPassword(e.target.value)} required minLength={6} autoComplete={authMode === "signin" ? "current-password" : "new-password"} placeholder="At least 6 characters" />
-          <button className="scan" type="submit" disabled={authLoading}>{authMode === "signin" ? "SIGN IN" : "CREATE ACCOUNT"}</button>
-        </form>
-        {authMessage && <div className="notice">{authMessage}</div>}
-        <button type="button" className="textButton" disabled={authLoading} onClick={resendConfirmation}>RESEND CONFIRMATION EMAIL</button>
-        <p>{authMode === "signin" ? "New to Pipnex?" : "Already have an account?"} <button type="button" className="textButton" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setAuthMessage(""); }}>{authMode === "signin" ? "Create an account" : "Sign in"}</button></p>
+        <div className="head"><div><h2>Welcome to Pipnex AI</h2><p>Secure access to your scanner and MT5 dashboard.</p></div><ShieldCheck /></div>
+        <button className="scan" type="button" disabled={authLoading} onClick={signInWithGoogle}>CONTINUE WITH GOOGLE</button>
+        <div className="authDivider"><span>OR CONTINUE WITH EMAIL</span></div>
+        {authStep === "email" ? (
+          <form onSubmit={handleAuth} className="authForm">
+            <label>Email address</label>
+            <input type="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" />
+            <button className="scan" type="submit" disabled={authLoading}>{authLoading ? "SENDING CODE…" : "SEND EMAIL CODE"}</button>
+          </form>
+        ) : (
+          <form onSubmit={verifyEmailCode} className="authForm">
+            <label>6-digit email code</label>
+            <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={authCode} onChange={e => setAuthCode(e.target.value.replace(/\D/g, "").slice(0, 6))} required placeholder="Enter the code" />
+            <button className="scan" type="submit" disabled={authLoading || authCode.length !== 6}>{authLoading ? "VERIFYING…" : "VERIFY & SIGN IN"}</button>
+            <button type="button" className="textButton" disabled={authLoading} onClick={resendEmailCode}>RESEND CODE</button>
+            <button type="button" className="textButton" disabled={authLoading} onClick={() => { setAuthStep("email"); setAuthCode(""); setAuthMessage(""); }}>CHANGE EMAIL</button>
+          </form>
+        )}
+        {authMessage && <div className="notice" role="status">{authMessage}</div>}
       </section>
       <footer>PIPNEX AI · SECURE SIGN-IN</footer>
     </main>
