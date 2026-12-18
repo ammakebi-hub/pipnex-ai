@@ -224,10 +224,38 @@ function applyTopDownValidation(results, candleCache) {
   });
 }
 
-function withRiskTargets(item) {
+function findHigherTimeframeLiquidity(item, candleCache) {
+  const frames = [
+    { timeframe: 60, label: "H1" },
+    { timeframe: 240, label: "H4" },
+    { timeframe: 1440, label: "D1" }
+  ];
+  const pools = [];
+  for (const frame of frames) {
+    const candles = candleCache[item.symbol]?.[frame.timeframe] || [];
+    if (candles.length < 7) continue;
+    const start = Math.max(2, candles.length - 82);
+    const end = candles.length - 2;
+    for (let i = start; i <= end; i++) {
+      const candle = candles[i];
+      const left = candles.slice(i - 2, i);
+      const right = candles.slice(i + 1, i + 3);
+      if (left.length !== 2 || right.length !== 2) continue;
+      if (item.direction === "BUY" && left.every(x => candle.high >= x.high) && right.every(x => candle.high >= x.high) && candle.high > 0) {
+        if (candle.high > Number(item.price)) pools.push({ price: candle.high, timeframe: frame.label, side: "buy-side" });
+      }
+      if (item.direction === "SELL" && left.every(x => candle.low <= x.low) && right.every(x => candle.low <= x.low) && candle.low > 0) {
+        if (candle.low < Number(item.price)) pools.push({ price: candle.low, timeframe: frame.label, side: "sell-side" });
+      }
+    }
+  }
+  pools.sort((a, b) => item.direction === "BUY" ? a.price - b.price : b.price - a.price);
+  return pools[0] || null;
+}
+
+function withRiskTargets(item, candleCache) {
   const entry = Number(item.price);
   let stop = Number(item.invalidation);
-  // APA signals use the final entry candle's extreme as their structural invalidation.
   if (!Number.isFinite(stop) && item.entryCandle) {
     stop = item.direction === "BUY" ? Number(item.entryCandle.low) : Number(item.entryCandle.high);
   }
@@ -235,13 +263,27 @@ function withRiskTargets(item) {
   const risk = Math.abs(entry - stop);
   if (!Number.isFinite(risk) || risk <= 0) return null;
   if ((item.direction === "BUY" && stop >= entry) || (item.direction === "SELL" && stop <= entry)) return null;
-  const rrMultiple = 2.5;
-  const target = item.direction === "BUY" ? entry + risk * rrMultiple : entry - risk * rrMultiple;
-  return { ...item, entryPrice: entry, stopLoss: stop, takeProfit: target, riskReward: `1:${rrMultiple}` };
+
+  const liquidity = findHigherTimeframeLiquidity(item, candleCache);
+  if (!liquidity) return null;
+  const reward = item.direction === "BUY" ? liquidity.price - entry : entry - liquidity.price;
+  const rr = reward / risk;
+  // Only keep trades with at least 2.5R of clear room to the nearest HTF liquidity pool.
+  if (!Number.isFinite(rr) || rr < 2.5) return null;
+  return {
+    ...item,
+    entryPrice: entry,
+    stopLoss: stop,
+    takeProfit: liquidity.price,
+    riskReward: `1:${Number(rr.toFixed(2))}`,
+    targetLiquidity: liquidity.side,
+    targetTimeframe: liquidity.timeframe,
+    targetReason: `Target is the nearest identified ${liquidity.side} liquidity pool on ${liquidity.timeframe}; available room is ${rr.toFixed(2)}R.`
+  };
 }
 
-function selectStrongResults(results) {
-  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned).map(withRiskTargets).filter(Boolean);
+function selectStrongResults(results, candleCache) {
+  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned).map(item => withRiskTargets(item, candleCache)).filter(Boolean);
   const smc = results.filter(item => item.status === "SETUP FOUND" && [15, 5, 3].includes(item.timeframe) && item.topDownAligned);
   const groups = new Map();
   for (const item of smc) {
@@ -257,7 +299,7 @@ function selectStrongResults(results) {
     // A single detector is not enough to call a setup strong.
     const uniqueModels = new Set(group.map(item => item.modelId || item.model));
     if (uniqueModels.size < 2) continue;
-    strong.push(...group.map(withRiskTargets).filter(Boolean));
+    strong.push(...group.map(item => withRiskTargets(item, candleCache)).filter(Boolean));
   }
   return [...apa, ...strong];
 }
@@ -552,7 +594,7 @@ export default function App() {
     old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]
   );
 
-  const visibleResults = selectStrongResults(results);
+  const visibleResults = selectStrongResults(results, candleCacheRef.current);
 
   const upload = event => setPics(Array.from(event.target.files || []).slice(0, 2).map(file => ({
     name: file.name, url: URL.createObjectURL(file)
@@ -612,8 +654,8 @@ export default function App() {
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3><p>{result.reason}</p>
             {result.stopLoss !== undefined && <div className="resultMeta"><b>Stop loss:</b> {result.stopLoss}</div>}
-            {result.takeProfit !== undefined && <div className="resultMeta"><b>Take profit (2R):</b> {result.takeProfit}</div>}
-            {result.riskReward && <div className="resultMeta"><b>Risk : Reward</b> {result.riskReward}</div>}
+            {result.takeProfit !== undefined && <div className="resultMeta"><b>HTF liquidity target ({result.targetTimeframe}):</b> {result.takeProfit}</div>}
+            {result.riskReward && <div className="resultMeta"><b>Risk : Reward</b> {result.riskReward}</div>}{result.targetReason && <div className="resultMeta"><small>{result.targetReason}</small></div>}
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
             {result.invalidation !== undefined && <div className="resultMeta"><small>Invalidation reference: {result.invalidation}</small></div>}
