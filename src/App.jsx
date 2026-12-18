@@ -458,6 +458,7 @@ function selectStrongResults(results, candleCache) {
 }
 
 export default function App() {
+  const [page, setPage] = useState("Dashboard");
   const [connected, setConnected] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
@@ -762,6 +763,11 @@ export default function App() {
         </span>
       </header>
 
+      <nav className="appNav" aria-label="Main navigation">
+        {["Dashboard", "Trades", "MT5", "Settings"].map(item => <button key={item} type="button" className={page === item ? "active" : ""} onClick={() => setPage(item)}>{item}</button>)}
+      </nav>
+
+      {page === "Dashboard" && <>
       <section className="hero">
         <div><small>SMART MARKET SCANNER</small><h1>Find the setup.<br /><em>Validate the reason.</em></h1>
           <p>Scan Deriv synthetic markets for liquidity sweeps, structure shifts and retest opportunities.</p></div>
@@ -820,14 +826,32 @@ export default function App() {
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. A real entry needs trigger, retest and risk checks.</span></div>
       </section>
 
-      <section className="panel">
-        <div className="head"><div><h2>Chart screenshot analysis</h2><p>Upload up to two charts: higher timeframe + entry timeframe.</p></div><Upload /></div>
-        <label className="drop"><Upload /><b>Choose chart screenshots</b><span>PNG, JPG or WEBP · maximum 2 images</span>
-          <input type="file" accept="image/*" multiple onChange={upload} />
-        </label>
-        {pics.length > 0 && <div className="pics">{pics.map(pic => <div key={pic.url}><img src={pic.url} /><small>{pic.name}</small></div>)}</div>}
-        <p className="disclaimer">These are local previews only. AI image interpretation and Supabase storage are not connected yet.</p>
-      </section>
+      </>}
+
+      {page === "Trades" && <section className="panel pagePanel">
+        <div className="head"><div><h2>Trades</h2><p>Trade activity and signal tracking.</p></div><ShieldCheck /></div>
+        {visibleResults.length ? visibleResults.map((result, index) => <article className="result" key={result.symbol + index}>
+          <b>{result.name || result.symbol} · {result.direction}</b>
+          <p>{result.status} · {result.riskReward || "Risk targets not available"}</p>
+          {result.entryPrice !== undefined && <small>Entry {result.entryPrice} · SL {result.stopLoss} · TP {result.takeProfit}</small>}
+        </article>) : <div className="empty"><Radar /><b>No trade signals yet</b><span>Run a scan on Dashboard. This page tracks scanner opportunities; it does not claim trades have been executed.</span></div>}
+      </section>}
+
+      {page === "MT5" && <section className="panel pagePanel">
+        <div className="head"><div><h2>MT5 connection</h2><p>Broker account connectivity.</p></div><Wifi /></div>
+        <div className="result"><b>Deriv market data</b><p>{connected ? "Live public market feed connected." : connectionLabel}</p></div>
+        <div className="notice"><ShieldCheck /><span><b>Account status:</b> MT5 trading account is not connected in this build. Public market data does not authenticate an MT5 account or place orders.</span></div>
+      </section>}
+
+      {page === "Settings" && <section className="panel pagePanel">
+        <div className="head"><div><h2>Settings</h2><p>Current scanner configuration.</p></div><RefreshCw /></div>
+        <div className="resultMeta"><b>Markets selected:</b> {selected.length} / {MARKETS.length}</div>
+        <div className="resultMeta"><b>Entry models:</b> {enabledModels.map(id => ENTRY_MODELS.find(model => model.id === id)?.label || id).join(", ") || "None"}</div>
+        <div className="resultMeta"><b>Entry timeframes:</b> {timeframes.map(tf => TF_LABEL[tf]).join(", ") || "None"}</div>
+        <div className="resultMeta"><b>APA cycles:</b> {apaEnabled ? "Enabled" : "Disabled"}</div>
+        <p>Change markets, entry models, APA cycles and timeframes from the Dashboard scanner controls.</p>
+        <button type="button" className="scan" onClick={() => setPage("Dashboard")}>OPEN DASHBOARD SETTINGS</button>
+      </section>}
       <footer>PIPNEX AI · EARLY BUILD <span>Analysis only · No trades are placed</span></footer>
     </main>
   );
