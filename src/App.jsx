@@ -594,7 +594,7 @@ export default function App() {
     }
     setBridgeToken(data.bridge_token);
     const { data: terminals } = await supabase.from("pipnex_mt5_terminals")
-      .select("id,label,status,broker_server,login_masked,is_demo,last_seen_at,account_snapshot")
+      .select("id,label,status,broker_server,login_masked,account_currency,is_demo,last_seen_at,account_snapshot")
       .order("created_at", { ascending: false });
     setMt5Terminals(terminals || []);
   };
