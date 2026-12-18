@@ -64,3 +64,11 @@ button:active{transform:scale(.985)}
 .terminalRow{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-bottom:1px solid var(--line,#2b3442)}
 .terminalRow span{font-size:12px;color:var(--accent,#79d7c2);font-weight:700}
 .terminalRow small{color:var(--muted,#9aa4b2)}
+
+.appDownloadPanel{border-color:#24506b;background:linear-gradient(145deg,#10243a,#0d1523)}
+.appVersion{font:9px 'DM Mono';letter-spacing:1px;color:#72d2ff;border:1px solid #285878;border-radius:20px;padding:8px 10px;white-space:nowrap}
+.appDownloadActions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.apkDownload{display:inline-flex;align-items:center;justify-content:center;gap:14px;padding:14px 18px;border-radius:10px;background:linear-gradient(100deg,#1689c4,#2363c7);color:white;text-decoration:none;font:700 11px 'DM Mono';box-shadow:0 8px 22px #126fc533}
+.apkDownload span{font-size:17px}
+.apkSecondary{color:#82c9ee;text-decoration:none;font-size:11px;font-weight:700}
+.appDownloadNote{margin:12px 0 0;color:#8294ad;font-size:10px;line-height:1.6}
