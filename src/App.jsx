@@ -30,11 +30,11 @@ const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", rea
 
 const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 30: "M30", 15: "M15", 5: "M5", 3: "M3" };
 const APA_MODULES = [
-  { id: "apa-shift", label: "Shift Entry" },
-  { id: "apa-flip1", label: "Flip Entry Type 1" },
-  { id: "apa-flip2", label: "Flip Entry Type 2" },
-  { id: "apa-liquidity", label: "Liquidity Engineering" },
-  { id: "apa-fta", label: "FTA Entry" }
+  { id: "apa-shift", label: "APA · Shift Entry Module" },
+  { id: "apa-flip1", label: "APA · Flip Entry Module Type 1" },
+  { id: "apa-flip2", label: "APA · Flip Entry Module Type 2" },
+  { id: "apa-fta", label: "APA · FTA Entry Module" },
+  { id: "apa-liquidity", label: "APA · Liquidity Engineering Entry Module" }
 ];
 
 function aggregateCandles(candles, period) {
@@ -75,80 +75,98 @@ function directionalBias(candles) {
   return null;
 }
 
-function apaModuleSignal(id, candles) {
-  if (!candles || candles.length < 25) return null;
-  const last = candles.at(-1), previous = candles.slice(-21, -1);
-  const high = Math.max(...previous.map(c => c.high));
-  const low = Math.min(...previous.map(c => c.low));
-  const body = Math.abs(last.close - last.open);
-  const range = Math.max(last.high - last.low, Number.EPSILON);
-  if (id === "apa-shift") {
-    if (last.close > high && last.close > last.open) return { direction: "BUY", reason: "Bullish close beyond the recent range indicates a possible shift." };
-    if (last.close < low && last.close < last.open) return { direction: "SELL", reason: "Bearish close beyond the recent range indicates a possible shift." };
+// Source-aligned APA logic: only explicit module confirmations qualify.
+function apaPivots(c) {
+  const highs=[], lows=[];
+  for(let i=2;i<c.length-2;i++){
+    if(c[i].high>c[i-1].high&&c[i].high>c[i-2].high&&c[i].high>=c[i+1].high&&c[i].high>=c[i+2].high) highs.push({i,p:c[i].high});
+    if(c[i].low<c[i-1].low&&c[i].low<c[i-2].low&&c[i].low<=c[i+1].low&&c[i].low<=c[i+2].low) lows.push({i,p:c[i].low});
   }
-  if (id === "apa-flip1") {
-    const prior = candles.at(-2);
-    if (prior.close < prior.open && last.close > prior.high && last.close > last.open) return { direction: "BUY", reason: "Bullish candle reclaimed the prior bearish candle high." };
-    if (prior.close > prior.open && last.close < prior.low && last.close < last.open) return { direction: "SELL", reason: "Bearish candle reclaimed the prior bullish candle low." };
-  }
-  if (id === "apa-flip2") {
-    const pivot = candles.slice(-9, -2);
-    const pivotHigh = Math.max(...pivot.map(c => c.high)), pivotLow = Math.min(...pivot.map(c => c.low));
-    if (last.low <= pivotHigh && last.close > pivotHigh && last.close > last.open) return { direction: "BUY", reason: "Price retested and closed back above a recent breakout level." };
-    if (last.high >= pivotLow && last.close < pivotLow && last.close < last.open) return { direction: "SELL", reason: "Price retested and closed back below a recent breakdown level." };
-  }
-  if (id === "apa-liquidity") {
-    if (last.low < low && last.close > low && last.close > last.open && body / range > 0.35) return { direction: "BUY", reason: "Sell-side liquidity sweep and bullish reclaim detected." };
-    if (last.high > high && last.close < high && last.close < last.open && body / range > 0.35) return { direction: "SELL", reason: "Buy-side liquidity sweep and bearish reclaim detected." };
-  }
-  if (id === "apa-fta") {
-    const prior = candles.at(-2);
-    if (last.close > last.open && last.close > prior.high && last.low <= prior.high) return { direction: "BUY", reason: "Bullish rejection and close through the prior candle high." };
-    if (last.close < last.open && last.close < prior.low && last.high >= prior.low) return { direction: "SELL", reason: "Bearish rejection and close through the prior candle low." };
+  return {highs,lows};
+}
+function apaShift(c){
+  if(!c||c.length<12)return null;
+  const p=apaPivots(c), last=c.at(-1), h=p.highs.filter(x=>x.i<c.length-1).at(-1), l=p.lows.filter(x=>x.i<c.length-1).at(-1);
+  if(h&&last.close>h.p&&last.close>last.open){const origin=[...c.slice(h.i,-1)].reverse().find(x=>x.close<x.open);return {direction:"BUY",formation:origin?[origin.low,origin.high]:[h.p,last.low],invalidation:origin?.low??last.low};}
+  if(l&&last.close<l.p&&last.close<last.open){const origin=[...c.slice(l.i,-1)].reverse().find(x=>x.close>x.open);return {direction:"SELL",formation:origin?[origin.low,origin.high]:[last.high,l.p],invalidation:origin?.high??last.high};}
+  return null;
+}
+function apaZoneTouched(c,zone){return !!(c?.length&&zone&&c.slice(-8).some(x=>x.low<=Math.max(...zone)&&x.high>=Math.min(...zone)));}
+function apaLE(c){
+  if(!c||c.length<20)return null;
+  const last=c.at(-1), prior=c.slice(-16,-1), hi=Math.max(...prior.map(x=>x.high)), lo=Math.min(...prior.map(x=>x.low)), p=apaPivots(c);
+  const sh=p.highs.filter(x=>x.i<c.length-1).at(-1), sl=p.lows.filter(x=>x.i<c.length-1).at(-1);
+  const body=Math.abs(last.close-last.open), range=Math.max(last.high-last.low,Number.EPSILON);
+  if(last.low<lo&&last.close>lo&&last.close>last.open&&body/range>=.35&&sh&&last.close>sh.p)return {direction:"BUY",fmd:last.low};
+  if(last.high>hi&&last.close<hi&&last.close<last.open&&body/range>=.35&&sl&&last.close<sl.p)return {direction:"SELL",fmd:last.high};
+  return null;
+}
+function apaFlip(c,multi){
+  if(!c||c.length<40)return null;
+  const p=apaPivots(c), last=c.at(-1), avg=c.slice(-20).reduce((v,x)=>v+x.high-x.low,0)/20, tol=Math.max(avg*.08,Math.abs(last.close)*.00005);
+  for(const side of ["highs","lows"]){
+    const pts=p[side];
+    for(let i=pts.length-1;i>=0;i--){
+      const cluster=pts.filter(x=>Math.abs(x.p-pts[i].p)<=tol);
+      if(cluster.length<3)continue;
+      const level=cluster.reduce((v,x)=>v+x.p,0)/cluster.length, broken=side==="highs"?last.close>level:last.close<level;
+      if(!broken)continue;
+      const structure=c.slice(Math.max(0,cluster.at(-1).i+1),-1);
+      if(multi?structure.length<3:structure.length!==1)continue;
+      const zone=multi?structure.slice(-4):structure;
+      return {direction:side==="highs"?"BUY":"SELL",zone:[Math.min(...zone.map(x=>x.low)),Math.max(...zone.map(x=>x.high))],invalidation:side==="highs"?Math.min(...zone.map(x=>x.low)):Math.max(...zone.map(x=>x.high))};
+    }
   }
   return null;
 }
-
-function evaluateApaCycles(candleMap, symbol, name) {
-  const output = [];
-  const cycles = [
-    { id: "weekly", label: "APA Weekly Cycle", biasTf: 10080, contextTf: 240, midTf: 30, entryTf: 5, finalTf: 3, fta: [1440, 60] },
-    { id: "monthly", label: "APA Monthly Cycle", biasTf: 43200, contextTf: 1440, midTf: 60, entryTf: 15, finalTf: 3, fta: [10080, 240] }
+function apaModuleSignal(id,d){
+  if(id==="apa-shift"){
+    const area=apaShift(d.constant); if(!area||!apaZoneTouched(d.context,area.formation))return null;
+    const shift=apaShift(d.context), refine=apaShift(d.final);
+    if(!shift||!refine||shift.direction!==area.direction||refine.direction!==area.direction||!apaZoneTouched(d.final,shift.formation))return null;
+    return {direction:area.direction,invalidation:shift.invalidation,zone:shift.formation,reason:"Constant-timeframe AOL retest followed by a situational market shift that creates a new formation, refined on the lower timeframe."};
+  }
+  if(id==="apa-flip1"){
+    const flip=apaFlip(d.context,false), le=apaLE(d.mid);
+    if(!flip||!le||le.direction!==flip.direction)return null;
+    return {direction:flip.direction,invalidation:le.fmd,zone:flip.zone,reason:"H4-or-higher flip level with more than two touches broke; its single-candle pre-break structure is confirmed by liquidity consumption/engineering."};
+  }
+  if(id==="apa-flip2"){
+    const flip=apaFlip(d.context,true); if(!flip||!d.higher?.length)return null;
+    if(!d.higher.some(x=>x.low<=flip.zone[1]&&x.high>=flip.zone[0]))return null;
+    return {direction:flip.direction,invalidation:flip.invalidation,zone:flip.zone,reason:"H4-or-higher flip level and multi-candle structure confirmed by wick overlap on the next higher timeframe."};
+  }
+  if(id==="apa-fta"){
+    const shift=apaShift(d.entry), fta=apaShift(d.fta);
+    if(!shift||!fta||shift.direction!==fta.direction)return null;
+    return {direction:shift.direction,invalidation:shift.invalidation,zone:shift.formation,reason:"Trading-cycle timeframe formed a market shift and its FTA timeframe also confirmed a full shift in the same direction."};
+  }
+  if(id==="apa-liquidity"){
+    const area=apaShift(d.constant); if(!area||!apaZoneTouched(d.context,area.formation))return null;
+    const first=apaLE(d.context), second=apaLE(d.mid);
+    if(!first||!second||first.direction!==area.direction||second.direction!==area.direction)return null;
+    return {direction:area.direction,invalidation:second.fmd,zone:area.formation,reason:"Constant-timeframe AOL was tapped; liquidity engineering was confirmed on both coordinated situational timeframes with thrust/re-entry, FMD and CHOCH."};
+  }
+  return null;
+}
+function evaluateApaCycles(candleMap,symbol,name){
+  const out=[], cycles=[
+    {label:"APA Weekly Cycle",biasTf:10080,contextTf:240,midTf:30,entryTf:5,finalTf:3,ftaTf:1440,higherTf:10080,fta:[1440,60]},
+    {label:"APA Monthly Cycle",biasTf:43200,contextTf:1440,midTf:60,entryTf:15,finalTf:5,ftaTf:10080,higherTf:43200,fta:[10080,240]}
   ];
-  for (const cycle of cycles) {
-    const bias = directionalBias(candleMap[cycle.biasTf]);
-    const context = directionalBias(candleMap[cycle.contextTf]);
-    const mid = directionalBias(candleMap[cycle.midTf]);
-    const entry = candleMap[cycle.entryTf];
-    const final = candleMap[cycle.finalTf];
-    const ftaConflict = cycle.fta.some(tf => {
-      const ftaBias = directionalBias(candleMap[tf]);
-      return ftaBias && bias && ftaBias !== bias;
-    });
-    if (!bias || context !== bias || mid !== bias || ftaConflict || !entry || !final) continue;
-    for (const module of APA_MODULES) {
-      const signal = apaModuleSignal(module.id, module.id === "apa-fta" ? entry : final);
-      if (!signal || signal.direction !== bias) continue;
-      const structureWindow = final.slice(-6);
-      const invalidation = bias === "BUY"
-        ? Math.min(...structureWindow.map(candle => candle.low))
-        : Math.max(...structureWindow.map(candle => candle.high));
-      const entryCandle = final.at(-1);
-      if (!Number.isFinite(invalidation) || !entryCandle) continue;
-      output.push({
-        symbol, name, model: module.label, modelId: module.id, cycle: cycle.label,
-        timeframeLabel: TF_LABEL[cycle.finalTf], timeframe: cycle.finalTf, direction: bias, status: "STRONG CANDIDATE",
-        reason: signal.reason + " Higher-timeframe cycle, context and intermediate direction agree; no opposing FTA bias was detected.",
-        trigger: "Wait for the next candle to confirm continuation. This is an analysis candidate, not an automatic entry.",
-        price: entryCandle.close, entryCandle, invalidation,
-        invalidationLabel: "APA STRUCTURAL INVALIDATION X",
-        invalidationReason: bias === "BUY"
-          ? "A completed candle breaking below the recent six-candle structural low invalidates this bullish setup."
-          : "A completed candle breaking above the recent six-candle structural high invalidates this bearish setup."
-      });
+  for(const cycle of cycles){
+    const bias=directionalBias(candleMap[cycle.biasTf]);
+    if(!bias||directionalBias(candleMap[cycle.contextTf])!==bias||directionalBias(candleMap[cycle.midTf])!==bias)continue;
+    if(cycle.fta.some(tf=>{const b=directionalBias(candleMap[tf]);return b&&b!==bias;}))continue;
+    const data={constant:candleMap[cycle.biasTf],context:candleMap[cycle.contextTf],mid:candleMap[cycle.midTf],entry:candleMap[cycle.entryTf],final:candleMap[cycle.finalTf],fta:candleMap[cycle.ftaTf],higher:candleMap[cycle.higherTf]};
+    if(!data.entry||!data.final)continue;
+    for(const module of APA_MODULES){
+      const sig=apaModuleSignal(module.id,data);
+      if(!sig||sig.direction!==bias||!Number.isFinite(sig.invalidation))continue;
+      out.push({symbol,name,model:module.label,modelId:module.id,cycle:cycle.label,timeframeLabel:TF_LABEL[cycle.finalTf],timeframe:cycle.finalTf,direction:bias,status:"STRONG CANDIDATE",reason:sig.reason+" Cycle bias is aligned and no opposing FTA bias was detected.",trigger:"Verify the marked APA formation and invalidation X before execution.",price:data.final.at(-1).close,entryCandle:data.final.at(-1),invalidation:sig.invalidation,invalidationLabel:"APA INVALIDATION X",invalidationReason:"A completed candle closing through this module's formation/FMD invalidation level invalidates the setup.",zone:sig.zone});
     }
   }
-  return output;
+  return out;
 }
 
 function detectLiquiditySweep(c) {
@@ -1078,7 +1096,7 @@ export default function App() {
         <div className="timeframePicker">
           <span>APA TOP-DOWN CYCLES</span>
           <div><button type="button" className={apaEnabled ? "timeChip active" : "timeChip"} onClick={() => setApaEnabled(value => !value)}>{apaEnabled ? "✓ APA CYCLES ON" : "+ APA CYCLES OFF"}</button></div>
-          <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M3 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
+          <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M5 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
         </div>
         <div className="timeframePicker">
           <span>ENTRY TIMEFRAMES · HTF FILTER ALWAYS ON</span>
