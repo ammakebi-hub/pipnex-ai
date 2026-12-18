@@ -51,3 +51,16 @@ button:active{transform:scale(.985)}
 .timeChip{border:1px solid #30465f;border-radius:8px;background:#14243a;color:#a9bfd5;padding:9px 17px;font-weight:700;font-size:12px}
 .timeChip.active{border-color:#46a9d7;background:#123650;color:#c5edff}
 .timeframePicker small{color:#778da7;font-size:10px;line-height:1.4}
+
+
+.authForm{display:flex;flex-direction:column;gap:10px;margin:18px 0}
+.authForm label{font-size:12px;color:var(--muted,#9aa4b2);font-weight:700}
+.authForm input{width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid var(--line,#2b3442);border-radius:10px;background:var(--surface,#111923);color:inherit;font:inherit}
+.textButton{border:0;background:transparent;color:var(--accent,#79d7c2);font:inherit;font-weight:700;cursor:pointer;padding:6px}
+.tokenBox{display:flex;flex-direction:column;gap:10px;margin-top:14px;padding:14px;border:1px solid var(--line,#2b3442);border-radius:10px;background:var(--surface,#111923)}
+.tokenBox code{display:block;overflow-wrap:anywhere;user-select:all;padding:10px;border-radius:8px;background:#080d13;font-size:11px}
+.tokenBox button{align-self:flex-start;padding:9px 12px;border:1px solid var(--line,#2b3442);border-radius:8px;background:transparent;color:inherit;font-weight:700}
+.downloadLink{display:inline-block;color:var(--accent,#79d7c2);font-weight:700;margin:8px 0}
+.terminalRow{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-bottom:1px solid var(--line,#2b3442)}
+.terminalRow span{font-size:12px;color:var(--accent,#79d7c2);font-weight:700}
+.terminalRow small{color:var(--muted,#9aa4b2)}
