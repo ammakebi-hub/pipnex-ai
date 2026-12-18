@@ -375,7 +375,7 @@ function findConfirmedReentry(item, candles, liveQuote, originalRisk) {
   if (!Array.isArray(candles) || candles.length < 5) return null;
 
   // Deriv's newest candle can still be forming. Use only completed bars.
-  const closed = candles.slice(0, -1);
+  const closed = candles; // scanner cache contains completed candles only
   if (closed.length < 4) return null;
   const pullback = closed.at(-2);
   const confirmation = closed.at(-1);
@@ -855,7 +855,8 @@ export default function App() {
           const pending = pendingRef.current[data.req_id];
           if (!pending) return;
           delete pendingRef.current[data.req_id];
-          const parsed = data.candles.map(c => ({
+          // Exclude the newest candle: Deriv may still be building it. Entry models only use closed bars.
+          const parsed = data.candles.slice(0, -1).map(c => ({
             epoch: Number(c.epoch), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close)
           }));
           const normalized = pending.aggregatePeriod ? aggregateCandles(parsed, pending.aggregatePeriod) : parsed;
@@ -864,7 +865,7 @@ export default function App() {
           const analyses = pending.runSmc ? inspectModels(normalized, pending.models).filter(item => item.status === "SETUP FOUND") : [];
           setResults(old => [
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
-            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: data.candles.at(-1)?.close }))
+            ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: normalized.at(-1)?.close }))
           ]);
           // Publish each symbol's APA cycle as soon as its own timeframe data is complete.
           // Other markets continue loading in the background; results already on screen remain visible.
@@ -1014,7 +1015,10 @@ export default function App() {
     old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]
   );
 
-  const visibleResults = selectStrongResults(results, candleCacheRef.current, ticks, tickTimes);
+  // Re-evaluate top-down alignment as soon as the D1/H4/H1 histories arrive.
+  // SMC results previously bypassed this step and therefore could never qualify.
+  const validatedResults = applyTopDownValidation(results, candleCacheRef.current);
+  const visibleResults = selectStrongResults(validatedResults, candleCacheRef.current, ticks, tickTimes);
 
   const upload = event => setPics(Array.from(event.target.files || []).slice(0, 2).map(file => ({
     name: file.name, url: URL.createObjectURL(file)
