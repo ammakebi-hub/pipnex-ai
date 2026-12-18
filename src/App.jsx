@@ -470,6 +470,9 @@ export default function App() {
   const [authMode, setAuthMode] = useState("signin");
   const [authMessage, setAuthMessage] = useState("");
   const [mt5Terminals, setMt5Terminals] = useState([]);
+  const [mt5Commands, setMt5Commands] = useState([]);
+  const [mt5Volume, setMt5Volume] = useState("0.01");
+  const [tradeActionMessage, setTradeActionMessage] = useState("");
   const [bridgeToken, setBridgeToken] = useState("");
   const [mt5Busy, setMt5Busy] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -524,9 +527,13 @@ export default function App() {
     let active = true;
     const load = async () => {
       const { data, error } = await supabase.from("pipnex_mt5_terminals")
-        .select("id,label,status,broker_server,login_masked,is_demo,last_seen_at,account_snapshot")
+        .select("id,label,status,broker_server,login_masked,account_currency,is_demo,last_seen_at,account_snapshot")
         .order("created_at", { ascending: false });
+      const { data: commands } = await supabase.from("pipnex_mt5_commands")
+        .select("id,terminal_id,symbol,side,volume,stop_loss,take_profit,status,broker_ticket,execution_result,created_at")
+        .order("created_at", { ascending: false }).limit(30);
       if (active && !error) setMt5Terminals(data || []);
+      if (active && commands) setMt5Commands(commands);
     };
     load();
     const timer = setInterval(load, 10000);
@@ -544,6 +551,34 @@ export default function App() {
     if (result.error) setAuthMessage(result.error.message);
     else if (authMode === "signup" && !result.data.session) setAuthMessage("Check your email to confirm your account, then sign in.");
     else setAuthMessage("Signed in successfully.");
+  };
+
+  const queueSignalForMt5 = async (signal) => {
+    const terminal = mt5Terminals.find(item => item.status === "online");
+    if (!terminal) { setTradeActionMessage("Connect an online MT5 terminal first."); return; }
+    if (!terminal.is_demo) { setTradeActionMessage("Live-account execution is locked in this beta. Connect a demo account for the first execution test."); return; }
+    const volume = Number(mt5Volume);
+    if (!Number.isFinite(volume) || volume <= 0 || volume > 0.01) { setTradeActionMessage("For the first demo test, volume must be 0.01 lots or less."); return; }
+    const { error } = await supabase.from("pipnex_mt5_commands").insert({
+      user_id: session.user.id, terminal_id: terminal.id, symbol: signal.symbol,
+      side: signal.direction, volume, stop_loss: signal.stopLoss, take_profit: signal.takeProfit,
+      status: "awaiting_approval"
+    });
+    if (error) setTradeActionMessage(error.message);
+    else setTradeActionMessage("Signal queued. Review it below, then approve it for the MT5 EA.");
+  };
+
+  const approveMt5Command = async (id) => {
+    const { error } = await supabase.from("pipnex_mt5_commands")
+      .update({ status: "approved", approved_at: new Date().toISOString() })
+      .eq("id", id).eq("status", "awaiting_approval");
+    setTradeActionMessage(error ? error.message : "Approved. The VPS EA will receive the order on its next poll.");
+  };
+
+  const rejectMt5Command = async (id) => {
+    const { error } = await supabase.from("pipnex_mt5_commands")
+      .update({ status: "rejected" }).eq("id", id).eq("status", "awaiting_approval");
+    setTradeActionMessage(error ? error.message : "Trade command rejected.");
   };
 
   const connectMt5Terminal = async () => {
@@ -926,12 +961,28 @@ export default function App() {
       </>}
 
       {page === "Trades" && <section className="panel pagePanel">
-        <div className="head"><div><h2>Trades</h2><p>Trade activity and signal tracking.</p></div><ShieldCheck /></div>
+        <div className="head"><div><h2>Trades & approvals</h2><p>Review a strong scanner setup before sending it to MT5.</p></div><ShieldCheck /></div>
+        {tradeActionMessage && <div className="notice">{tradeActionMessage}</div>}
+        <div className="result">
+          <b>Demo execution limit</b>
+          <p>Only an ONLINE demo terminal can receive commands in this beta. Every order requires your approval. Maximum volume is 0.01 lots.</p>
+          <label>Order volume (lots)</label>
+          <input type="number" min="0.001" max="0.01" step="0.001" value={mt5Volume} onChange={e => setMt5Volume(e.target.value)} />
+        </div>
         {visibleResults.length ? visibleResults.map((result, index) => <article className="result" key={result.symbol + index}>
           <b>{result.name || result.symbol} · {result.direction}</b>
           <p>{result.status} · {result.riskReward || "Risk targets not available"}</p>
-          {result.entryPrice !== undefined && <small>Entry {result.entryPrice} · SL {result.stopLoss} · TP {result.takeProfit}</small>}
-        </article>) : <div className="empty"><Radar /><b>No trade signals yet</b><span>Run a scan on Dashboard. This page tracks scanner opportunities; it does not claim trades have been executed.</span></div>}
+          <small>Entry {result.entryPrice} · SL {result.stopLoss} · TP {result.takeProfit}</small>
+          <button className="scan" type="button" disabled={!result.stopLoss || !result.takeProfit} onClick={() => queueSignalForMt5(result)}>QUEUE FOR MT5 APPROVAL</button>
+        </article>) : <div className="empty"><Radar /><b>No strong signal available</b><span>Run a scan on Dashboard. Only validated signals with stop loss and take profit can be queued.</span></div>}
+        <div className="resultHead"><b>MT5 COMMANDS</b><small>{mt5Commands.length} recent</small></div>
+        {mt5Commands.length ? mt5Commands.map(command => <article className="result" key={command.id}>
+          <b>{command.symbol} · {command.side} · {command.volume} lots</b>
+          <p>SL {command.stop_loss} · TP {command.take_profit} · <strong>{command.status.toUpperCase()}</strong></p>
+          {command.broker_ticket && <small>Broker ticket: {command.broker_ticket}</small>}
+          {command.execution_result?.message && <small>{command.execution_result.message}</small>}
+          {command.status === "awaiting_approval" && <div className="commandActions"><button type="button" className="scan" onClick={() => approveMt5Command(command.id)}>APPROVE & SEND</button><button type="button" className="textButton" onClick={() => rejectMt5Command(command.id)}>Reject</button></div>}
+        </article>) : <p>No MT5 commands queued yet.</p>}
       </section>}
 
       {page === "MT5" && <section className="panel pagePanel">
