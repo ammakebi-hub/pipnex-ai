@@ -665,7 +665,7 @@ export default function App() {
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3><p>{result.reason}</p>
             {result.stopLoss !== undefined && <div className="resultMeta"><b>Stop loss:</b> {result.stopLoss}</div>}
-            {result.takeProfit !== undefined && <div className="resultMeta"><b>HTF liquidity target ({result.targetTimeframe}):</b> {result.takeProfit}</div>}
+            {result.takeProfit !== undefined && <div className="resultMeta"><b>{result.targetLiquidity === "buy-side" ? "Buy-side liquidity target" : "Sell-side liquidity target"} ({result.targetTimeframe}):</b> {result.takeProfit}</div>}
             {result.riskReward && <div className="resultMeta"><b>Risk : Reward</b> {result.riskReward}</div>}{result.targetReason && <div className="resultMeta"><small>{result.targetReason}</small></div>}
             {result.trigger && <aside><b>Next confirmation:</b> {result.trigger}</aside>}
             {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
