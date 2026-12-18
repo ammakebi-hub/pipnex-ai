@@ -129,12 +129,22 @@ function evaluateApaCycles(candleMap, symbol, name) {
     for (const module of APA_MODULES) {
       const signal = apaModuleSignal(module.id, module.id === "apa-fta" ? entry : final);
       if (!signal || signal.direction !== bias) continue;
+      const structureWindow = final.slice(-6);
+      const invalidation = bias === "BUY"
+        ? Math.min(...structureWindow.map(candle => candle.low))
+        : Math.max(...structureWindow.map(candle => candle.high));
+      const entryCandle = final.at(-1);
+      if (!Number.isFinite(invalidation) || !entryCandle) continue;
       output.push({
         symbol, name, model: module.label, modelId: module.id, cycle: cycle.label,
-        timeframeLabel: TF_LABEL[cycle.finalTf], direction: bias, status: "STRONG CANDIDATE",
+        timeframeLabel: TF_LABEL[cycle.finalTf], timeframe: cycle.finalTf, direction: bias, status: "STRONG CANDIDATE",
         reason: signal.reason + " Higher-timeframe cycle, context and intermediate direction agree; no opposing FTA bias was detected.",
         trigger: "Wait for the next candle to confirm continuation. This is an analysis candidate, not an automatic entry.",
-        price: final.at(-1)?.close, entryCandle: final.at(-1)
+        price: entryCandle.close, entryCandle, invalidation,
+        invalidationLabel: "APA STRUCTURAL INVALIDATION X",
+        invalidationReason: bias === "BUY"
+          ? "A completed candle breaking below the recent six-candle structural low invalidates this bullish setup."
+          : "A completed candle breaking above the recent six-candle structural high invalidates this bearish setup."
       });
     }
   }
@@ -1097,7 +1107,7 @@ export default function App() {
             {result.zone && <div className="resultMeta"><small>Model zone: {result.zone[0]} – {result.zone[1]}</small></div>}
             {result.trendline && <div className="resultMeta"><b>{result.trendline}:</b> {result.trendlinePrice}</div>}
             {result.liquidityConfluence && <div className="resultMeta"><b>Liquidity confluence:</b> {result.liquidityConfluence}{result.liquidityTouches ? ` · ${result.liquidityTouches} touches` : ""}</div>}
-            {result.invalidation !== undefined && <div className="resultMeta"><small>Invalidation reference: {result.invalidation}</small></div>}
+            {result.invalidation !== undefined && <div className="resultMeta invalidationX"><b>✕ {result.invalidationLabel || "INVALIDATION X"}:</b> {result.invalidation}<small>{result.invalidationReason || "A completed candle crossing this structural level invalidates the setup."}</small></div>}
           </article>)}</div>}
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. A real entry needs trigger, retest and risk checks.</span></div>
       </section>
