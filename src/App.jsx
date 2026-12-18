@@ -284,7 +284,7 @@ export default function App() {
         socket.send(JSON.stringify({ ping: 1, req_id: 1 }));
         socket.send(JSON.stringify({ active_symbols: "brief", req_id: 2 }));
         // Subscribe to live ticks for all supported markets; no account token is needed.
-        MARKETS.forEach(([symbol], index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 100 + index })));
+        MARKETS.forEach(([symbol], index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 5000 + index })));
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ping: 1 }));
