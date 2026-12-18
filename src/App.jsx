@@ -371,7 +371,7 @@ function findHigherTimeframeLiquidity(item, candleCache) {
   return pools[0] || null;
 }
 
-function withRiskTargets(item, candleCache, liveQuotes = {}) {
+function withRiskTargets(item, candleCache, liveQuotes = {}, quoteTimes = {}) {
   const entry = Number(item.price);
   let stop = Number(item.invalidation);
   if (!Number.isFinite(stop) && item.entryCandle) {
@@ -386,7 +386,9 @@ function withRiskTargets(item, candleCache, liveQuotes = {}) {
   // Deriv quote and invalidate the candidate if price has moved too far from
   // the setup's planned entry or has already crossed its structural stop.
   const liveQuote = Number(liveQuotes[item.symbol]);
-  if (!Number.isFinite(liveQuote)) return null;
+  const quoteTime = Number(quoteTimes[item.symbol]);
+  // Never validate against a cached quote from an earlier scan or disconnected feed.
+  if (!Number.isFinite(liveQuote) || !Number.isFinite(quoteTime) || Date.now() - quoteTime > 15000) return null;
   const liveDrift = Math.abs(liveQuote - entry);
   if (item.direction === "BUY" && liveQuote <= stop) return null;
   if (item.direction === "SELL" && liveQuote >= stop) return null;
@@ -419,7 +421,7 @@ function withRiskTargets(item, candleCache, liveQuotes = {}) {
   };
 }
 
-function selectStrongResults(results, candleCache, liveQuotes = {}) {
+function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes = {}) {
   const candidates = [];
   const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned);
   const apaGroups = new Map();
@@ -430,7 +432,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}) {
   }
   for (const group of apaGroups.values()) {
     const base = group[0];
-    const targeted = withRiskTargets(base, candleCache, liveQuotes);
+    const targeted = withRiskTargets(base, candleCache, liveQuotes, quoteTimes);
     if (!targeted) continue;
     candidates.push({
       ...targeted,
@@ -500,6 +502,7 @@ export default function App() {
   const [apaEnabled, setApaEnabled] = useState(true);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
+  const [tickTimes, setTickTimes] = useState({});
   const [busy, setBusy] = useState(false);
   const [scanIncomplete, setScanIncomplete] = useState(false);
   const [stamp, setStamp] = useState("");
@@ -732,6 +735,7 @@ export default function App() {
           setConnected(true);
           setConnectionLabel("LIVE DATA CONNECTED");
           setTicks(old => ({ ...old, [data.tick.symbol]: data.tick.quote }));
+          setTickTimes(old => ({ ...old, [data.tick.symbol]: Date.now() }));
           setLastTickAt(new Date().toLocaleTimeString());
         }
 
@@ -896,7 +900,7 @@ export default function App() {
     old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]
   );
 
-  const visibleResults = selectStrongResults(results, candleCacheRef.current, ticks);
+  const visibleResults = selectStrongResults(results, candleCacheRef.current, ticks, tickTimes);
 
   const upload = event => setPics(Array.from(event.target.files || []).slice(0, 2).map(file => ({
     name: file.name, url: URL.createObjectURL(file)
