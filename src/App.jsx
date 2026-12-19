@@ -527,7 +527,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
       status: "STRONG SIGNAL",
       confirmationModels: [...new Set(group.map(item => item.model || item.modelId))],
       modelCount: new Set(group.map(item => item.modelId || item.model)).size,
-      reason: group.map(item => item.reason).join(" ") + " APA modules agree within the same top-down cycle."
+      reason: group.map(item => item.reason).join(" ") + (new Set(group.map(item => item.modelId || item.model)).size > 1 ? " Multiple APA modules independently agree within the same top-down cycle." : " One APA module independently passed within the aligned top-down cycle; no multi-module consensus is claimed.")
     });
   }
 
