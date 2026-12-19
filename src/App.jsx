@@ -294,7 +294,10 @@ function findConfirmedReentry(item, candles, liveQuote, originalRisk) {
   const confirmation = closed.at(-1);
   const direction = item.direction;
   const entry = Number(item.price);
-  const stop = Number(item.invalidation);
+  const invalidation = Number(item.invalidation);
+  const stop = Number.isFinite(invalidation)
+    ? invalidation
+    : direction === "BUY" ? Number(item.entryCandle?.low) : Number(item.entryCandle?.high);
   if (![entry, stop, liveQuote, originalRisk].every(Number.isFinite)) return null;
 
   const recent = closed.slice(-20);
