@@ -393,6 +393,17 @@ function withRiskTargets(item, candleCache, liveQuotes = {}, quoteTimes = {}) {
 
 function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes = {}) {
   const candidates = [];
+  const scoreCandidate = item => {
+    const rr = Number(item.riskReward) || 0;
+    const touches = Number(item.targetTouches) || 0;
+    const confluence = item.liquidityConfluence ? 1 : 0;
+    const displacement = Number(item.displacementRatio) || 0;
+    return item.modelCount * 12 + Math.min(rr, 6) * 5 + Math.min(touches, 4) * 2 + confluence * 5 + displacement * 4;
+  };
+
+  // APA modules remain independent. Try every qualifying candidate because the
+  // first model in a group may have stale/invalid risk geometry while another
+  // module in the same cycle has a valid entry and liquidity target.
   const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned);
   const apaGroups = new Map();
   for (const item of apa) {
@@ -401,16 +412,23 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     apaGroups.get(key).push(item);
   }
   for (const group of apaGroups.values()) {
-    const base = group[0];
-    const targeted = withRiskTargets(base, candleCache, liveQuotes, quoteTimes);
-    if (!targeted) continue;
-    candidates.push({
-      ...targeted,
-      status: "STRONG SIGNAL",
-      confirmationModels: [...new Set(group.map(item => item.model || item.modelId))],
-      modelCount: new Set(group.map(item => item.modelId || item.model)).size,
-      reason: group.map(item => item.reason).join(" ") + (new Set(group.map(item => item.modelId || item.model)).size > 1 ? " Multiple APA modules independently agree within the same top-down cycle." : " One APA module independently passed within the aligned top-down cycle; no multi-module consensus is claimed.")
-    });
+    const modelNames = [...new Set(group.map(item => item.model || item.modelId).filter(Boolean))];
+    const modelCount = new Set(group.map(item => item.modelId || item.model).filter(Boolean)).size;
+    const reason = group.map(item => item.reason).filter(Boolean).join(" ");
+    const targetedOptions = group
+      .map(base => withRiskTargets(base, candleCache, liveQuotes, quoteTimes))
+      .filter(Boolean)
+      .map(targeted => ({
+        ...targeted,
+        status: "STRONG SIGNAL",
+        confirmationModels: modelNames,
+        modelCount,
+        reason: reason + (modelCount > 1
+          ? " Multiple APA modules independently agree within the same top-down cycle."
+          : " One APA module independently passed within the aligned top-down cycle; no multi-module consensus is claimed.")
+      }));
+    targetedOptions.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+    if (targetedOptions.length) candidates.push(targetedOptions[0]);
   }
 
   const smc = results.filter(item => item.status === "SETUP FOUND" && [15, 5, 3].includes(item.timeframe) && item.topDownAligned);
@@ -422,27 +440,27 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
   }
   for (const group of groups.values()) {
     const directions = new Set(group.map(item => item.direction));
-    const uniqueModels = [...new Set(group.map(item => item.modelId || item.model))];
-    // Require at least two independent SMC models to agree on the same symbol, timeframe and direction.
+    const uniqueModels = [...new Set(group.map(item => item.modelId || item.model).filter(Boolean))];
+    // Require at least two independent SMC models to agree on the same symbol,
+    // timeframe and direction. Try every member as the risk/entry base.
     if (directions.size !== 1 || uniqueModels.length < 2) continue;
-    const base = group.find(item => item.modelId === "trendline") || group[0];
-    const targeted = withRiskTargets(base, candleCache, liveQuotes, quoteTimes);
-    if (!targeted) continue;
-    candidates.push({
-      ...targeted,
-      status: "ONE STRONG SIGNAL",
-      confirmationModels: uniqueModels,
-      modelCount: uniqueModels.length,
-      reason: group.map(item => item.reason).join(" ") + " Independent SMC models agree on direction and entry timeframe."
-    });
+    const reason = group.map(item => item.reason).filter(Boolean).join(" ");
+    const targetedOptions = group
+      .map(base => withRiskTargets(base, candleCache, liveQuotes, quoteTimes))
+      .filter(Boolean)
+      .map(targeted => ({
+        ...targeted,
+        status: "ONE STRONG SIGNAL",
+        confirmationModels: uniqueModels,
+        modelCount: uniqueModels.length,
+        reason: reason + " Independent SMC models agree on direction and entry timeframe."
+      }));
+    targetedOptions.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+    if (targetedOptions.length) candidates.push(targetedOptions[0]);
   }
 
   const ranked = candidates.map(item => {
-    const rr = Number(item.riskReward) || 0;
-    const touches = Number(item.targetTouches) || 0;
-    const confluence = item.liquidityConfluence ? 1 : 0;
-    const displacement = Number(item.displacementRatio) || 0;
-    const score = item.modelCount * 12 + Math.min(rr, 6) * 5 + Math.min(touches, 4) * 2 + confluence * 5 + displacement * 4;
+    const score = scoreCandidate(item);
     return { ...item, strengthScore: Math.round(score), strengthLabel: score >= 65 ? "VERY STRONG" : score >= 45 ? "STRONG" : "QUALIFIED" };
   });
   ranked.sort((a, b) => b.strengthScore - a.strengthScore);
