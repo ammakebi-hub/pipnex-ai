@@ -16,7 +16,7 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
-      - name: Run APA module and SMC helper tests
+      - name: Run APA, SMC and Deriv market tests
         run: npm test
       - name: Build web app
         run: npm run build
