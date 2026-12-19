@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Wifi, WifiOff, Search, RefreshCw, Upload, Radar, ShieldCheck } from "lucide-react";
-import { confirmApaWithSmc } from "./lib/apa-smc.js";
 
 // Publishable key only. Never place a Supabase secret/service-role key in browser code.
 const supabase = createClient("https://bqzrpsrnbtryjotzqshh.supabase.co", "sb_publishable_Tl4E7qicTMSbT2tdCcBBdw_0CnM754l");
@@ -165,9 +164,9 @@ function evaluateApaCycles(candleMap,symbol,name){
     for(const module of APA_MODULES){
       const sig=apaModuleSignal(module.id,data);
       if(!sig||sig.direction!==bias||!Number.isFinite(sig.invalidation))continue;
-      const smc=confirmApaWithSmc(data.final,sig.direction);
-      if(!smc)continue;
-      out.push({symbol,name,model:module.label,modelId:module.id,cycle:cycle.label,timeframeLabel:TF_LABEL[cycle.finalTf],timeframe:cycle.finalTf,direction:bias,status:"STRONG CANDIDATE",reason:sig.reason+" SMC confirmation: "+smc.label+". Cycle bias is aligned and no opposing FTA bias was detected. APA pattern geometry remains a provisional automated interpretation.",trigger:"APA structure candidate passed a lower-timeframe SMC sweep, displacement/MSS and FVG check. Verify the original APA formation visually before execution.",price:data.final.at(-1).close,entryCandle:data.final.at(-1),invalidation:sig.direction==="BUY"?Math.min(sig.invalidation,smc.extreme):Math.max(sig.invalidation,smc.extreme),invalidationLabel:"STRUCTURAL INVALIDATION X",invalidationReason:"The setup is invalid if price breaches the marked structural sweep extreme or APA formation boundary.",zone:sig.zone,smcConfirmation:smc.label,smcZone:smc.zone});
+      // APA modules retain their own module-specific confirmations.
+      // SMC models are evaluated independently and must not silently gate every APA module.
+      out.push({symbol,name,model:module.label,modelId:module.id,cycle:cycle.label,timeframeLabel:TF_LABEL[cycle.finalTf],timeframe:cycle.finalTf,direction:bias,status:"APA CANDIDATE",reason:sig.reason+" Cycle bias is aligned and no opposing FTA bias was detected. APA pattern geometry remains a provisional automated interpretation.",trigger:"This APA module passed its own automated confirmation path. Visually verify the original APA formation and wait for the entry trigger before execution.",price:data.final.at(-1).close,entryCandle:data.final.at(-1),invalidation:sig.invalidation,invalidationLabel:"STRUCTURAL INVALIDATION X",invalidationReason:"The setup is invalid if price breaches the marked APA formation boundary or its module-defined sweep extreme.",zone:sig.zone});
     }
   }
   return out;
