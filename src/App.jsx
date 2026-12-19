@@ -561,7 +561,7 @@ export default function App() {
       email: authEmail.trim(),
       options: {
         shouldCreateUser: true,
-        emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/"
+        emailRedirectTo: "window.location.origin + "/""
       }
     });
     setAuthLoading(false);
@@ -591,7 +591,7 @@ export default function App() {
     setAuthMessage("");
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: "https://baabc8bd.pipnex-ai.pages.dev/" }
+      options: { redirectTo: "window.location.origin + "/"" }
     });
     if (error) {
       setAuthLoading(false);
@@ -611,7 +611,7 @@ export default function App() {
       email: authEmail.trim(),
       options: {
         shouldCreateUser: true,
-        emailRedirectTo: "https://baabc8bd.pipnex-ai.pages.dev/"
+        emailRedirectTo: "window.location.origin + "/""
       }
     });
     setAuthLoading(false);
@@ -673,7 +673,7 @@ export default function App() {
 
     const connect = () => {
       if (stopped) return;
-      setConnectionLabel("CONNECTING · DERIV PUBLIC FEED " + (endpointIndexRef.current + 1) + "/2");
+      setConnectionLabel("CONNECTING · DERIV PUBLIC FEED " + (endpointIndexRef.current + 1) + "/" + ENDPOINTS.length);
       let socket;
       let didOpen = false;
       try {
@@ -789,7 +789,7 @@ export default function App() {
           setLastTickAt(new Date().toLocaleTimeString());
         }
 
-        if (data.msg_type === "candles" && Array.isArray(data.candles)) {
+        if ((data.msg_type === "candles" || data.msg_type === "history") && Array.isArray(data.candles)) {
           setApiWarning("");
           const pending = pendingRef.current[data.req_id];
           if (!pending) return;
