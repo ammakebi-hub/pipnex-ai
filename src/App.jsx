@@ -397,7 +397,9 @@ function withRiskTargets(item, candleCache, liveQuotes = {}, quoteTimes = {}) {
 function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes = {}) {
   const candidates = [];
   const scoreCandidate = item => {
-    const rr = Number(item.riskReward) || 0;
+    const rrText = String(item.riskReward ?? "");
+    const rrValue = rrText.includes(":") ? rrText.split(":").at(-1) : rrText;
+    const rr = Number(rrValue) || 0;
     const touches = Number(item.targetTouches) || 0;
     const confluence = item.liquidityConfluence ? 1 : 0;
     const displacement = Number(item.displacementRatio) || 0;
