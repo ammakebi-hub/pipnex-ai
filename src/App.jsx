@@ -159,7 +159,7 @@ function evaluateApaCycles(candleMap,symbol,name){
     const bias=directionalBias(candleMap[cycle.biasTf]);
     if(!bias||directionalBias(candleMap[cycle.contextTf])!==bias||directionalBias(candleMap[cycle.midTf])!==bias)continue;
     if(cycle.fta.some(tf=>{const b=directionalBias(candleMap[tf]);return b&&b!==bias;}))continue;
-    const data={constant:candleMap[cycle.biasTf],context:candleMap[cycle.contextTf],mid:candleMap[cycle.midTf],entry:candleMap[60],final:candleMap[cycle.finalTf],fta:candleMap[cycle.ftaTf],higher:candleMap[cycle.higherTf]};
+    const data={constant:candleMap[cycle.biasTf],context:candleMap[cycle.contextTf],mid:candleMap[cycle.midTf],entry:candleMap[cycle.entryTf],final:candleMap[cycle.finalTf],fta:candleMap[cycle.ftaTf],higher:candleMap[cycle.higherTf]};
     if(!data.entry||!data.final)continue;
     for(const module of APA_MODULES){
       const sig=apaModuleSignal(module.id,data);
