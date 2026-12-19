@@ -561,7 +561,7 @@ export default function App() {
       email: authEmail.trim(),
       options: {
         shouldCreateUser: true,
-        emailRedirectTo: "window.location.origin + "/""
+        emailRedirectTo: window.location.origin + "/"
       }
     });
     setAuthLoading(false);
@@ -591,7 +591,7 @@ export default function App() {
     setAuthMessage("");
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: "window.location.origin + "/"" }
+      options: { redirectTo: window.location.origin + "/" }
     });
     if (error) {
       setAuthLoading(false);
@@ -611,7 +611,7 @@ export default function App() {
       email: authEmail.trim(),
       options: {
         shouldCreateUser: true,
-        emailRedirectTo: "window.location.origin + "/""
+        emailRedirectTo: window.location.origin + "/"
       }
     });
     setAuthLoading(false);
