@@ -775,7 +775,7 @@ export default function App() {
             const preferredFx = /eur\s*\/?\s*usd|gbp\s*\/?\s*usd|usd\s*\/?\s*jpy|aud\s*\/?\s*usd|usd\s*\/?\s*chf|usd\s*\/?\s*cad|nzd\s*\/?\s*usd|eur\s*\/?\s*gbp|gbp\s*\/?\s*jpy/i;
             const defaults = unique.filter(([symbol, name, market]) => {
               const kind = String(market).toLowerCase();
-              return kind.includes("synthetic") || preferredFx.test(String(name)) || /gold|xau/i.test(String(name));
+              return MARKETS.some(([known]) => known === symbol) || preferredFx.test(String(name)) || /gold|xau/i.test(String(name));
             }).map(([symbol]) => symbol);
             setSelected(defaults.length ? defaults : unique.slice(0, 18).map(([symbol]) => symbol));
             defaults.forEach((symbol, index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 6000 + index })));
