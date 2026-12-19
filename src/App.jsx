@@ -495,7 +495,8 @@ export default function App() {
   const [mt5Busy, setMt5Busy] = useState(false);
   const [connected, setConnected] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
-  const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
+  const [selected, setSelected] = useState(MARKETS.slice(0, 3).map(([symbol]) => symbol));
+  const [showMarketPicker, setShowMarketPicker] = useState(false);
   const [marketList, setMarketList] = useState(MARKETS);
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
   const [timeframes, setTimeframes] = useState([15, 5, 3]);
@@ -789,7 +790,7 @@ export default function App() {
           const discovered = normalizeDerivMarkets(data.active_symbols);
           if (discovered.length) {
             setMarketList(discovered);
-            const defaults = defaultDerivMarkets(discovered);
+            const defaults = defaultDerivMarkets(discovered).slice(0, 5);
             setSelected(defaults);
             defaults.forEach((symbol, index) => {
               socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 6000 + index }));
@@ -985,6 +986,7 @@ export default function App() {
 
   const toggle = symbol => setSelected(old => {
     if (old.includes(symbol)) return old.filter(item => item !== symbol);
+    if (old.length >= 5) return old;
     subscribeSelectedTicks([symbol]);
     return [...old, symbol];
   });
@@ -1020,18 +1022,28 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="head"><div><h2>Live opportunity scanner</h2><p>One scan checks APA and independent SMC models, then ranks up to five different symbols.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
+        <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets only when needed. AI scans your selected markets and ranks up to five valid signals.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
           <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
           <div className="modelOptions">{ENTRY_MODELS.map(model => <button type="button" key={model.id} className={enabledModels.includes(model.id) ? "modelChip active" : "modelChip"} onClick={() => setEnabledModels(old => old.includes(model.id) ? old.filter(id => id !== model.id) : [...old, model.id])}>{enabledModels.includes(model.id) ? "✓ " : "+ "}{model.label}</button>)}</div>
           <p>Each model runs separately. Enable or disable any model without changing the others.</p>
         </div>
-        <div className="marketTools"><span>{selected.length} of {marketList.length} markets selected</span><div><button type="button" onClick={() => { const symbols = marketList.map(([symbol]) => symbol); subscribeSelectedTicks(symbols); setSelected(symbols); }}>Select all</button><button type="button" onClick={() => setSelected([])}>Clear</button></div></div>
-        <div className="markets">
-          {marketList.map(market => <button className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} onClick={() => toggle(market[0])}>
-            <span>{market[1]}</span><b>{ticks[market[0]] ?? "—"}</b>
-          </button>)}
+        <div className="marketSelectBar">
+          <button type="button" className="marketSelectButton" aria-expanded={showMarketPicker} onClick={() => setShowMarketPicker(value => !value)}>
+            <span><b>MARKET SELECT</b><small>{selected.length} selected · choose up to 5 markets</small></span><strong>{showMarketPicker ? "CLOSE −" : "SELECT +"}</strong>
+          </button>
+          <div className="selectedMarkets">
+            {selected.length ? selected.map(symbol => <span key={symbol}>{marketList.find(item => item[0] === symbol)?.[1] || symbol}</span>) : <small>No markets selected — tap Market Select.</small>}
+          </div>
+          {showMarketPicker && <div className="marketPickerPanel">
+            <div className="marketTools"><span>Choose up to 5 markets ({selected.length}/5)</span><button type="button" onClick={() => setSelected([])}>Clear selection</button></div>
+            <div className="markets">
+              {marketList.map(market => <button type="button" className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} aria-pressed={selected.includes(market[0])} disabled={!selected.includes(market[0]) && selected.length >= 5} onClick={() => toggle(market[0])}>
+                <span>{market[1]}</span><b>{ticks[market[0]] ?? "—"}</b>
+              </button>)}
+            </div>
+          </div>}
         </div>
         <div className="feedMeta"><span><i className={connected ? "pulseDot" : "pulseDot muted"} /> {connected ? "Streaming live quotes" : "Waiting for feed"}</span><span>{lastTickAt ? "Last tick " + lastTickAt : "No tick received yet"}</span></div>
         <div className="timeframePicker">
@@ -1048,7 +1060,7 @@ export default function App() {
         </div>
         <div className="controls">
           <button className="scan" disabled={busy || !selected.length || !timeframes.length} onClick={scan}>
-            {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "SCANNING…" : "SCAN ALL"}
+            {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "AI SCANNING…" : "AI SCAN"}
           </button>
         </div>
         <div className="resultHead"><b>TOP SIGNALS · {visibleResults.length}/5</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
