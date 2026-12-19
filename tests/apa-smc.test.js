@@ -33,10 +33,16 @@ test("accepts the most recent bearish sweep followed by MSS and FVG", () => {
   assert.ok(result);
   assert.equal(result.sweepIndex, 27);
   assert.equal(result.mssIndex, 29);
+  assert.deepEqual(result.zone, [99,101]);
 });
 test("rejects a sweep without a later displacement/MSS", () => {
   const c = bullishFixture();
   c[29] = {open:102,high:104,low:101,close:103};
+  assert.equal(confirmApaWithSmc(c, "BUY"), null);
+});
+test("rejects displacement without a valid bullish FVG", () => {
+  const c = bullishFixture();
+  c[29] = {open:106,high:114,low:103,close:113};
   assert.equal(confirmApaWithSmc(c, "BUY"), null);
 });
 test("rejects insufficient history, invalid candles and unsupported direction", () => {
