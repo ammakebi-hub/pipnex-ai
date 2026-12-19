@@ -472,6 +472,7 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState("CONNECTING");
   const [selected, setSelected] = useState(MARKETS.map(([symbol]) => symbol));
+  const [marketList, setMarketList] = useState(MARKETS);
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
   const [timeframes, setTimeframes] = useState([15, 5, 3]);
   const [apaEnabled, setApaEnabled] = useState(true);
@@ -708,8 +709,7 @@ export default function App() {
         }, 8000);
         socket.send(JSON.stringify({ ping: 1, req_id: 1 }));
         socket.send(JSON.stringify({ active_symbols: "brief", req_id: 2 }));
-        // Subscribe to live ticks for all supported markets; no account token is needed.
-        MARKETS.forEach(([symbol], index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 5000 + index })));
+        // Market symbols are discovered from the official active_symbols response below.
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ping: 1 }));
@@ -757,6 +757,32 @@ export default function App() {
           connectionTimerRef.current = null;
           setConnected(true);
           if (data.msg_type !== "tick") setConnectionLabel("CONNECTED · DERIV PUBLIC DATA");
+        }
+
+        if (data.msg_type === "active_symbols" && Array.isArray(data.active_symbols)) {
+          const discovered = data.active_symbols.map(item => [
+            item.underlying_symbol || item.symbol,
+            item.underlying_symbol_name || item.display_name || item.underlying_symbol || item.symbol,
+            item.market || ""
+          ]).filter(([symbol, name, market]) => {
+            if (!symbol) return false;
+            const kind = String(market).toLowerCase();
+            return kind.includes("synthetic") || kind.includes("forex") || (/commodit/i.test(kind) && /gold|xau/i.test(String(name)));
+          });
+          if (discovered.length) {
+            const unique = [...new Map(discovered.map(item => [item[0], item])).values()];
+            setMarketList(unique.map(([symbol, name]) => [symbol, name]));
+            const preferredFx = /eur\s*\/?\s*usd|gbp\s*\/?\s*usd|usd\s*\/?\s*jpy|aud\s*\/?\s*usd|usd\s*\/?\s*chf|usd\s*\/?\s*cad|nzd\s*\/?\s*usd|eur\s*\/?\s*gbp|gbp\s*\/?\s*jpy/i;
+            const defaults = unique.filter(([symbol, name, market]) => {
+              const kind = String(market).toLowerCase();
+              return kind.includes("synthetic") || preferredFx.test(String(name)) || /gold|xau/i.test(String(name));
+            }).map(([symbol]) => symbol);
+            setSelected(defaults.length ? defaults : unique.slice(0, 18).map(([symbol]) => symbol));
+            defaults.forEach((symbol, index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 6000 + index })));
+            setApiWarning("");
+          } else {
+            setApiWarning("Deriv responded, but no supported synthetic, forex or gold markets were found in active_symbols.");
+          }
         }
 
         if (data.msg_type === "tick" && data.tick) {
@@ -873,7 +899,7 @@ export default function App() {
     if (scanTimeoutRef.current) clearTimeout(scanTimeoutRef.current);
     pendingRef.current = {};
     candleCacheRef.current = {};
-    scanSymbolsRef.current = selected.map(symbol => ({ symbol, name: MARKETS.find(item => item[0] === symbol)?.[1] || symbol }));
+    scanSymbolsRef.current = selected.map(symbol => ({ symbol, name: marketList.find(item => item[0] === symbol)?.[1] || symbol }));
     setBusy(true);
     setScanIncomplete(false);
     setResults([]);
@@ -886,7 +912,7 @@ export default function App() {
       : [];
     const requestedTimeframes = [...new Set([1440, 240, 60, ...timeframes, ...requiredApaTimeframes])];
     selected.forEach(symbol => {
-      const market = MARKETS.find(item => item[0] === symbol);
+      const market = marketList.find(item => item[0] === symbol);
       requestedTimeframes.forEach(timeframe => {
         const reqId = ++requestIdRef.current;
         const synthetic = timeframe === 10080 || timeframe === 43200;
@@ -970,9 +996,9 @@ export default function App() {
           <div className="modelOptions">{ENTRY_MODELS.map(model => <button type="button" key={model.id} className={enabledModels.includes(model.id) ? "modelChip active" : "modelChip"} onClick={() => setEnabledModels(old => old.includes(model.id) ? old.filter(id => id !== model.id) : [...old, model.id])}>{enabledModels.includes(model.id) ? "✓ " : "+ "}{model.label}</button>)}</div>
           <p>Each model runs separately. Enable or disable any model without changing the others.</p>
         </div>
-        <div className="marketTools"><span>{selected.length} of {MARKETS.length} markets selected</span><div><button type="button" onClick={() => setSelected(MARKETS.map(([symbol]) => symbol))}>Select all</button><button type="button" onClick={() => setSelected([])}>Clear</button></div></div>
+        <div className="marketTools"><span>{selected.length} of {marketList.length} markets selected</span><div><button type="button" onClick={() => setSelected(marketList.map(([symbol]) => symbol))}>Select all</button><button type="button" onClick={() => setSelected([])}>Clear</button></div></div>
         <div className="markets">
-          {MARKETS.map(market => <button className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} onClick={() => toggle(market[0])}>
+          {marketList.map(market => <button className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} onClick={() => toggle(market[0])}>
             <span>{market[1]}</span><b>{ticks[market[0]] ?? "—"}</b>
           </button>)}
         </div>
