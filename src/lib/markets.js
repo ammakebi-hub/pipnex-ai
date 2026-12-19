@@ -1,4 +1,4 @@
-const MAJOR_FX = /(?:EUR\\s*\\/?\\s*USD|GBP\\s*\\/?\\s*USD|USD\\s*\\/?\\s*JPY|AUD\\s*\\/?\\s*USD|USD\\s*\\/?\\s*CHF|USD\\s*\\/?\\s*CAD|NZD\\s*\\/?\\s*USD|EUR\\s*\\/?\\s*GBP|GBP\\s*\\/?\\s*JPY)/i;
+const MAJOR_FX = /(?:EUR\s*\/?\s*USD|GBP\s*\/?\s*USD|USD\s*\/?\s*JPY|AUD\s*\/?\s*USD|USD\s*\/?\s*CHF|USD\s*\/?\s*CAD|NZD\s*\/?\s*USD|EUR\s*\/?\s*GBP|GBP\s*\/?\s*JPY)/i;
 
 export function normalizeDerivMarkets(activeSymbols) {
   if (!Array.isArray(activeSymbols)) return [];
