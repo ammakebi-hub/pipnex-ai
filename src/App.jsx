@@ -497,6 +497,7 @@ export default function App() {
   const scanTimeoutRef = useRef(null);
   const candleCacheRef = useRef({});
   const scanSymbolsRef = useRef([]);
+  const tickSubscriptionsRef = useRef(new Set());
   const apaEnabledRef = useRef(apaEnabled);
   apaEnabledRef.current = apaEnabled;
 
@@ -711,6 +712,7 @@ export default function App() {
         socket.send(JSON.stringify({ ping: 1, req_id: 1 }));
         socket.send(JSON.stringify({ active_symbols: "brief", req_id: 2 }));
         // Market symbols are discovered from the official active_symbols response below.
+        tickSubscriptionsRef.current = new Set();
         if (heartbeatRef.current) clearInterval(heartbeatRef.current);
         heartbeatRef.current = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ping: 1 }));
@@ -766,7 +768,10 @@ export default function App() {
             setMarketList(discovered);
             const defaults = defaultDerivMarkets(discovered);
             setSelected(defaults);
-            defaults.forEach((symbol, index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 6000 + index })));
+            defaults.forEach((symbol, index) => {
+              socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 6000 + index }));
+              tickSubscriptionsRef.current.add(symbol);
+            });
             setApiWarning("");
           } else {
             setApiWarning("Deriv responded, but no supported synthetic, forex or gold markets were found in active_symbols.");
@@ -776,8 +781,11 @@ export default function App() {
         if (data.msg_type === "tick" && data.tick) {
           setConnected(true);
           setConnectionLabel("LIVE DATA CONNECTED");
-          setTicks(old => ({ ...old, [data.tick.symbol]: data.tick.quote }));
-          setTickTimes(old => ({ ...old, [data.tick.symbol]: Date.now() }));
+          const tickSymbol = data.tick.symbol || data.echo_req?.ticks;
+          if (tickSymbol && Number.isFinite(Number(data.tick.quote))) {
+            setTicks(old => ({ ...old, [tickSymbol]: Number(data.tick.quote) }));
+            setTickTimes(old => ({ ...old, [tickSymbol]: Date.now() }));
+          }
           setLastTickAt(new Date().toLocaleTimeString());
         }
 
@@ -942,9 +950,21 @@ export default function App() {
     }, Math.max(45000, requests.length * 120 + 15000));
   };
 
-  const toggle = symbol => setSelected(old =>
-    old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]
-  );
+  const subscribeSelectedTicks = symbols => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    symbols.forEach(symbol => {
+      if (tickSubscriptionsRef.current.has(symbol)) return;
+      tickSubscriptionsRef.current.add(symbol);
+      socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: ++requestIdRef.current }));
+    });
+  };
+
+  const toggle = symbol => setSelected(old => {
+    if (old.includes(symbol)) return old.filter(item => item !== symbol);
+    subscribeSelectedTicks([symbol]);
+    return [...old, symbol];
+  });
 
   // Re-evaluate top-down alignment as soon as the D1/H4/H1 histories arrive.
   // SMC results previously bypassed this step and therefore could never qualify.
@@ -984,7 +1004,7 @@ export default function App() {
           <div className="modelOptions">{ENTRY_MODELS.map(model => <button type="button" key={model.id} className={enabledModels.includes(model.id) ? "modelChip active" : "modelChip"} onClick={() => setEnabledModels(old => old.includes(model.id) ? old.filter(id => id !== model.id) : [...old, model.id])}>{enabledModels.includes(model.id) ? "✓ " : "+ "}{model.label}</button>)}</div>
           <p>Each model runs separately. Enable or disable any model without changing the others.</p>
         </div>
-        <div className="marketTools"><span>{selected.length} of {marketList.length} markets selected</span><div><button type="button" onClick={() => setSelected(marketList.map(([symbol]) => symbol))}>Select all</button><button type="button" onClick={() => setSelected([])}>Clear</button></div></div>
+        <div className="marketTools"><span>{selected.length} of {marketList.length} markets selected</span><div><button type="button" onClick={() => { const symbols = marketList.map(([symbol]) => symbol); subscribeSelectedTicks(symbols); setSelected(symbols); }}>Select all</button><button type="button" onClick={() => setSelected([])}>Clear</button></div></div>
         <div className="markets">
           {marketList.map(market => <button className={selected.includes(market[0]) ? "market chosen" : "market"} key={market[0]} onClick={() => toggle(market[0])}>
             <span>{market[1]}</span><b>{ticks[market[0]] ?? "—"}</b>
