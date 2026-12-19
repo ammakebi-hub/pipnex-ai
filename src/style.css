@@ -72,3 +72,19 @@ button:active{transform:scale(.985)}
 .apkDownload span{font-size:17px}
 .apkSecondary{color:#82c9ee;text-decoration:none;font-size:11px;font-weight:700}
 .appDownloadNote{margin:12px 0 0;color:#8294ad;font-size:10px;line-height:1.6}
+
+
+/* Compact market selector: keep the dashboard focused on the AI scanner. */
+.marketSelectBar{margin:18px 0 12px;padding:12px;border:1px solid #29415d;border-radius:12px;background:#0b1726}
+.marketSelectButton{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;padding:5px 2px;border:0;background:transparent;color:#e5f3ff;text-align:left}
+.marketSelectButton span{display:flex;flex-direction:column;gap:5px}
+.marketSelectButton b{font:700 11px 'DM Mono';letter-spacing:.08em;color:#8bd8ff}
+.marketSelectButton small{font-size:10px;color:#8298b2}
+.marketSelectButton strong{padding:9px 12px;border:1px solid #31749a;border-radius:8px;background:#12324a;color:#bceaff;font:700 10px 'DM Mono';white-space:nowrap}
+.selectedMarkets{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.selectedMarkets>span{padding:6px 9px;border:1px solid #28435d;border-radius:7px;background:#122338;color:#b9d5e9;font-size:10px}
+.selectedMarkets>small{color:#8298b2;font-size:10px}
+.marketPickerPanel{margin-top:12px;padding-top:12px;border-top:1px solid #20354d}
+.marketPickerPanel .markets{grid-template-columns:repeat(3,minmax(0,1fr))}
+.market:disabled{opacity:.35;cursor:not-allowed}
+@media(max-width:680px){.marketPickerPanel .markets{grid-template-columns:repeat(2,minmax(0,1fr))}.marketSelectBar{padding:10px}.marketSelectButton strong{padding:9px}}
