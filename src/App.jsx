@@ -1130,7 +1130,7 @@ export default function App() {
             {result.liquidityConfluence && <div className="resultMeta"><b>Liquidity confluence:</b> {result.liquidityConfluence}{result.liquidityTouches ? ` · ${result.liquidityTouches} touches` : ""}</div>}
             {result.invalidation !== undefined && <div className="resultMeta invalidationX"><b>✕ {result.invalidationLabel || "INVALIDATION X"}:</b> {result.invalidation}<small>{result.invalidationReason || "A completed candle crossing this structural level invalidates the setup."}</small></div>}
           </article>)}</div>}
-        <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. APA candidates also require SMC sweep, displacement/MSS and FVG confirmation; visually verify provisional APA formations before execution.</span></div>
+        <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. APA modules are evaluated independently using their own provisional automated rules; visually verify the original APA formation and entry trigger before execution. SMC confirmations are scored separately and do not gate APA modules.</span></div>
       </section>
 
       <section className="panel appDownloadPanel">
