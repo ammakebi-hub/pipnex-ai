@@ -11,7 +11,7 @@ export function normalizeDerivMarkets(activeSymbols) {
     const market = String(item.market || "").toLowerCase();
     const isSupported = market.includes("synthetic") ||
       market.includes("forex") ||
-      (market.includes("commodit") && /gold|xau/i.test(String(name) + " " + symbol));
+      (market.includes("commodit") && (/gold/i.test(String(name)) || /XAUUSD/i.test(String(symbol))));
     if (!isSupported) continue;
     if (!found.has(symbol)) found.set(symbol, [symbol, String(name), market]);
   }
@@ -24,7 +24,7 @@ export function defaultDerivMarkets(markets) {
     /^R_(10|25|50|75|100)$/.test(symbol) ||
     /^1HZ(10|25|50|75|100)V$/.test(symbol) ||
     MAJOR_FX.test(String(name)) ||
-    /gold|xau/i.test(String(name) + " " + symbol)
+    (/gold/i.test(String(name)) || /XAUUSD/i.test(String(symbol)))
   ).map(([symbol]) => symbol);
   return selected.length ? selected : markets.slice(0, 18).map(([symbol]) => symbol);
 }
