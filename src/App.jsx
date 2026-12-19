@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Wifi, WifiOff, Search, RefreshCw, Upload, Radar, ShieldCheck } from "lucide-react";
+import { normalizeDerivMarkets, defaultDerivMarkets } from "./lib/markets.js";
 
 // Publishable key only. Never place a Supabase secret/service-role key in browser code.
 const supabase = createClient("https://bqzrpsrnbtryjotzqshh.supabase.co", "sb_publishable_Tl4E7qicTMSbT2tdCcBBdw_0CnM754l");
@@ -760,24 +761,11 @@ export default function App() {
         }
 
         if (data.msg_type === "active_symbols" && Array.isArray(data.active_symbols)) {
-          const discovered = data.active_symbols.map(item => [
-            item.underlying_symbol || item.symbol,
-            item.underlying_symbol_name || item.display_name || item.underlying_symbol || item.symbol,
-            item.market || ""
-          ]).filter(([symbol, name, market]) => {
-            if (!symbol) return false;
-            const kind = String(market).toLowerCase();
-            return kind.includes("synthetic") || kind.includes("forex") || (/commodit/i.test(kind) && /gold|xau/i.test(String(name)));
-          });
+          const discovered = normalizeDerivMarkets(data.active_symbols);
           if (discovered.length) {
-            const unique = [...new Map(discovered.map(item => [item[0], item])).values()];
-            setMarketList(unique.map(([symbol, name]) => [symbol, name]));
-            const preferredFx = /eur\s*\/?\s*usd|gbp\s*\/?\s*usd|usd\s*\/?\s*jpy|aud\s*\/?\s*usd|usd\s*\/?\s*chf|usd\s*\/?\s*cad|nzd\s*\/?\s*usd|eur\s*\/?\s*gbp|gbp\s*\/?\s*jpy/i;
-            const defaults = unique.filter(([symbol, name, market]) => {
-              const kind = String(market).toLowerCase();
-              return MARKETS.some(([known]) => known === symbol) || preferredFx.test(String(name)) || /gold|xau/i.test(String(name));
-            }).map(([symbol]) => symbol);
-            setSelected(defaults.length ? defaults : unique.slice(0, 18).map(([symbol]) => symbol));
+            setMarketList(discovered);
+            const defaults = defaultDerivMarkets(discovered);
+            setSelected(defaults);
             defaults.forEach((symbol, index) => socket.send(JSON.stringify({ ticks: symbol, subscribe: 1, req_id: 6000 + index })));
             setApiWarning("");
           } else {
