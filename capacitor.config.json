@@ -4,5 +4,13 @@
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "appId": "com.pipnex.ai",
+      "autoUpdate": true,
+      "autoDeletePrevious": true,
+      "version": "0.1.0"
+    }
   }
 }
