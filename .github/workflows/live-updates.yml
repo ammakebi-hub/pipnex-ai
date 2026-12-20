@@ -1,0 +1,50 @@
+name: Publish Pipnex AI Android Live Update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "capacitor.config.json"
+      - ".github/workflows/live-updates.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-live-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Pipnex web bundle
+        run: npm run build
+
+      - name: Publish OTA bundle to Capgo production
+        if: ${{ secrets.CAPGO_TOKEN != '' }}
+        env:
+          CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+        run: |
+          npx @capgo/cli@latest bundle upload com.pipnex.ai \
+            --path ./dist \
+            --channel production \
+            --apikey "$CAPGO_TOKEN" \
+            --auto-bump patch
+
+      - name: Explain missing Capgo token
+        if: ${{ secrets.CAPGO_TOKEN == '' }}
+        run: |
+          echo "::warning::Live update bundle was built but not uploaded. Add CAPGO_TOKEN in GitHub Settings > Secrets and variables > Actions."
