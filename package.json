@@ -17,7 +17,8 @@
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "@capacitor/core": "^7.4.3"
+    "@capacitor/core": "^7.4.3",
+    "@capgo/capacitor-updater": "lts-v7"
   },
   "devDependencies": {
     "vite": "^6.0.5",
