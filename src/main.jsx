@@ -1,6 +1,8 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
+import { Capacitor } from "@capacitor/core";
+import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import "./style.css";
 
 class AppErrorBoundary extends React.Component {
@@ -31,6 +33,12 @@ class AppErrorBoundary extends React.Component {
 createRoot(document.getElementById("root")).render(
   <React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>
 );
+
+if (Capacitor.isNativePlatform()) {
+  CapacitorUpdater.notifyAppReady().catch(error => {
+    console.warn("Pipnex live-update readiness check failed", error);
+  });
+}
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
