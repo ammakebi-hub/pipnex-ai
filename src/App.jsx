@@ -1004,7 +1004,7 @@ export default function App() {
   return (
     <main className="shell">
       <header>
-        <div className="brand"><Radar /><div><b>PIPNEX <i>AI</i></b><small>MARKET INTELLIGENCE</small></div></div>
+        <div className="brand"><Radar /><div><b>KYNTRA <i>AI</i></b><small>MARKET INTELLIGENCE</small></div></div>
         <span className={connected ? "online" : "offline"}>
           {connected ? <Wifi size={14} /> : <WifiOff size={14} />} {connectionLabel}
         </span>
@@ -1084,12 +1084,12 @@ export default function App() {
       </section>
 
       <section className="panel appDownloadPanel">
-        <div className="head"><div><h2>Pipnex AI for Android</h2><p>Install the mobile app on your Android phone.</p></div><span className="appVersion">ANDROID APK</span></div>
+        <div className="head"><div><h2>KYNTRA AI for Android</h2><p>Install the mobile app on your Android phone.</p></div><span className="appVersion">ANDROID APK</span></div>
         <div className="appDownloadActions">
-          <a className="apkDownload" href="https://github.com/ammakebi-hub/pipnex-ai/releases/download/android-apk/Pipnex-AI.apk">DOWNLOAD APK <span>↓</span></a>
-          <a className="apkSecondary" href="https://github.com/ammakebi-hub/pipnex-ai/actions/workflows/android-apk.yml">Build status</a>
+          <a className="apkDownload" href="https://github.com/ammakebi-hub/kyntra-ai/releases/download/android-apk/KYNTRA-AI.apk">DOWNLOAD APK <span>↓</span></a>
+          <a className="apkSecondary" href="https://github.com/ammakebi-hub/kyntra-ai/actions/workflows/android-apk.yml">Build status</a>
         </div>
-        <p className="appDownloadNote">If the APK release is not ready yet, check Build status. Install only the APK published from this Pipnex AI repository.</p>
+        <p className="appDownloadNote">If the APK release is not ready yet, check Build status. Install only the APK published from this KYNTRA AI repository.</p>
       </section>
 
       </>}
@@ -1125,7 +1125,7 @@ export default function App() {
         <div className="head"><div><h2>MT5 execution bridge</h2><p>Connect the MT5 desktop terminal running on your VPS.</p></div><Wifi /></div>
         {!session?.user && <div className="notice">Preparing a private guest connection for this browser. No email or password is required.</div>}
         {authMessage && <div className="notice" role="status">{authMessage}</div>}
-        <div className="notice"><ShieldCheck /><span><b>Secure setup:</b> Your MT5 password stays inside the MT5 terminal. Pipnex uses a separate bridge token. Only commands you approve in Pipnex are delivered to the EA.</span></div>
+        <div className="notice"><ShieldCheck /><span><b>Secure setup:</b> Your MT5 password stays inside the MT5 terminal. KYNTRA uses a separate bridge token. Only commands you approve in KYNTRA are delivered to the EA.</span></div>
         <div className="result">
           <b>Step 1 · Create a terminal token</b>
           <p>Generate a one-time token for your VPS Expert Advisor.</p>
@@ -1134,8 +1134,8 @@ export default function App() {
         </div>
         <div className="result">
           <b>Step 2 · Install the EA on your VPS</b>
-          <p>Download the Pipnex EA, open MetaEditor in MT5, copy it into MQL5/Experts, compile it, then attach it to a chart.</p>
-          <a className="downloadLink" href="https://raw.githubusercontent.com/ammakebi-hub/pipnex-ai/main/mt5/Pipnex_MT5_Bridge_EA.mq5" target="_blank" rel="noreferrer">Download Pipnex_MT5_Bridge_EA.mq5</a>
+          <p>Download the KYNTRA EA, open MetaEditor in MT5, copy it into MQL5/Experts, compile it, then attach it to a chart.</p>
+          <a className="downloadLink" href="https://raw.githubusercontent.com/ammakebi-hub/kyntra-ai/main/mt5/KYNTRA_MT5_Bridge_EA.mq5" target="_blank" rel="noreferrer">Download KYNTRA_MT5_Bridge_EA.mq5</a>
           <p>In MT5: Tools → Options → Expert Advisors → enable WebRequest and add:</p>
           <code>https://bqzrpsrnbtryjotzqshh.supabase.co</code>
           <p>Paste the token into the EA input <b>BridgeToken</b>. Keep <b>AllowExecution = false</b> until demo testing is complete.</p>
@@ -1161,7 +1161,7 @@ export default function App() {
         <p>Change markets, entry models, APA cycles and timeframes from the Dashboard scanner controls.</p>
         <button type="button" className="scan" onClick={() => setPage("Dashboard")}>OPEN DASHBOARD SETTINGS</button>
       </section>}
-      <footer>PIPNEX AI · PUBLIC SCANNER <span>Private guest identity · own MT5 terminal · explicit trade approval</span></footer>
+      <footer>KYNTRA AI · PUBLIC SCANNER <span>Private guest identity · own MT5 terminal · explicit trade approval</span></footer>
     </main>
   );
 }
