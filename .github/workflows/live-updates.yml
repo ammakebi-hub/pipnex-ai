@@ -1,4 +1,4 @@
-name: Publish Pipnex AI Android Live Update
+name: Publish KYNTRA AI Android Live Update
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build Pipnex web bundle
+      - name: Build KYNTRA web bundle
         run: npm run build
 
       - name: Publish OTA bundle to Capgo production
