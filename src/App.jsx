@@ -38,6 +38,7 @@ const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", rea
 const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 30: "M30", 15: "M15", 5: "M5", 3: "M3" };
 import { APA_MODULES, apaModuleSignal, aggregateCandles, directionalBias } from "./lib/apa.js";
 import { advancedSmcSignal } from "./lib/advanced-smc.js";
+import { runWalkForwardBacktest } from "./lib/backtest.js";
 
 function evaluateApaCycles(candleMap,symbol,name){
   const out=[], cycles=[
@@ -574,6 +575,12 @@ export default function App() {
   const [apiWarning, setApiWarning] = useState("");
   const [lastTickAt, setLastTickAt] = useState("");
   const [pics, setPics] = useState([]);
+  const [backtestSymbol, setBacktestSymbol] = useState("R_10");
+  const [backtestModel, setBacktestModel] = useState("sweep");
+  const [backtestDepth, setBacktestDepth] = useState("2000");
+  const [backtestBusy, setBacktestBusy] = useState(false);
+  const [backtestError, setBacktestError] = useState("");
+  const [backtestResult, setBacktestResult] = useState(null);
   const socketRef = useRef(null);
   const pendingRef = useRef({});
   const requestIdRef = useRef(10);
@@ -966,6 +973,83 @@ export default function App() {
     };
   }, []);
 
+  const runBacktest = async () => {
+    const market = marketList.find(item => item[0] === backtestSymbol);
+    const detector = MODEL_DETECTORS[backtestModel];
+    if (!detector) { setBacktestError("Selected model is not available for backtesting."); return; }
+    setBacktestBusy(true);
+    setBacktestError("");
+    setBacktestResult(null);
+    const counts = { 1440: 180, 240: 360, 60: 700, 15: 1200, 5: Number(backtestDepth) };
+    let historySocket;
+    try {
+      const histories = await new Promise((resolve, reject) => {
+        const pending = new Map();
+        const collected = {};
+        let finished = false;
+        const timeout = setTimeout(() => {
+          if (!finished) { finished = true; try { historySocket?.close(); } catch {} reject(new Error("Historical data request timed out. Please retry.")); }
+        }, 35000);
+        const finish = () => {
+          if (pending.size || finished) return;
+          finished = true; clearTimeout(timeout);
+          try { historySocket.close(); } catch {}
+          resolve(collected);
+        };
+        historySocket = new WebSocket(ENDPOINTS[0]);
+        historySocket.onerror = () => {
+          if (!finished) { finished = true; clearTimeout(timeout); reject(new Error("Could not connect to Deriv historical market data.")); }
+        };
+        historySocket.onmessage = event => {
+          let message;
+          try { message = JSON.parse(event.data); } catch { return; }
+          const reqId = Number(message.req_id);
+          if (!pending.has(reqId)) return;
+          const timeframe = pending.get(reqId);
+          pending.delete(reqId);
+          if (message.error) {
+            finished = true; clearTimeout(timeout);
+            try { historySocket.close(); } catch {}
+            reject(new Error(message.error.message || "Deriv rejected historical candle request."));
+            return;
+          }
+          const raw = message.candles || message.history?.candles;
+          if (!Array.isArray(raw)) {
+            finished = true; clearTimeout(timeout);
+            try { historySocket.close(); } catch {}
+            reject(new Error("Deriv returned no candle history for " + TF_LABEL[timeframe] + "."));
+            return;
+          }
+          collected[timeframe] = raw.slice(0, -1).map(c => ({
+            epoch: Number(c.epoch), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close)
+          })).filter(c => [c.epoch,c.open,c.high,c.low,c.close].every(Number.isFinite)).sort((a,b)=>a.epoch-b.epoch);
+          finish();
+        };
+        historySocket.onopen = () => {
+          [1440,240,60,15,5].forEach((timeframe,index) => {
+            const reqId = 81000 + index;
+            pending.set(reqId,timeframe);
+            historySocket.send(JSON.stringify({
+              ticks_history: backtestSymbol, adjust_start_time: 1,
+              count: counts[timeframe], end: "latest",
+              granularity: timeframe * 60, style: "candles", req_id: reqId
+            }));
+          });
+        };
+      });
+      const result = runWalkForwardBacktest({
+        histories, detector, modelId: backtestModel,
+        symbol: backtestSymbol, name: market?.[1] || backtestSymbol, rewardRisk: 2.5
+      });
+      if (result.error) setBacktestError(result.error);
+      else setBacktestResult(result);
+    } catch (error) {
+      setBacktestError(error.message || "Backtest failed.");
+    } finally {
+      setBacktestBusy(false);
+    }
+  };
+
   const scan = () => {
     const socket = socketRef.current;
     if (!timeframes.length) {
@@ -1075,7 +1159,7 @@ export default function App() {
       </header>
 
       <nav className="appNav" aria-label="Main navigation">
-        {["Dashboard", "Trades", "MT5", "Settings"].map(item => <button key={item} type="button" className={page === item ? "active" : ""} onClick={() => setPage(item)}>{item}</button>)}
+        {["Dashboard", "Backtest", "Trades", "MT5", "Settings"].map(item => <button key={item} type="button" className={page === item ? "active" : ""} onClick={() => setPage(item)}>{item}</button>)}
       </nav>
 
       {page === "Dashboard" && <>
@@ -1166,6 +1250,36 @@ export default function App() {
       </section>
 
       </>}
+
+      {page === "Backtest" && <section className="panel pagePanel">
+        <div className="head"><div><h2>Historical backtesting engine</h2><p>Walk-forward test using Deriv historical candles and your selected entry model. No live orders are placed.</p></div><Search /></div>
+        <div className="controls backtestControls">
+          <label>Market<select value={backtestSymbol} onChange={e=>setBacktestSymbol(e.target.value)}>{marketList.map(item=><option key={item[0]} value={item[0]}>{item[1]} · {item[0]}</option>)}</select></label>
+          <label>Entry model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{ENTRY_MODELS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          <label>M5 history<select value={backtestDepth} onChange={e=>setBacktestDepth(e.target.value)}><option value="1000">1,000 candles</option><option value="2000">2,000 candles</option><option value="3000">3,000 candles</option></select></label>
+        </div>
+        <div className="notice"><ShieldCheck /><span><b>Test rules:</b> D1 bias → H4 structure → H1 model → M15 confirmation → M5 entry. Entry is the next M5 candle open, stop uses the model invalidation, target is 1:2.5. If stop and target touch in the same candle, the test counts the stop first.</span></div>
+        <button className="scan" type="button" disabled={backtestBusy} onClick={runBacktest}>{backtestBusy ? <RefreshCw className="spin"/> : <Search/>}{backtestBusy ? "LOADING HISTORY & TESTING…" : "RUN BACKTEST"}</button>
+        {backtestError && <div className="notice" role="alert">{backtestError}</div>}
+        {backtestResult && <>
+          <div className="resultHead"><b>BACKTEST RESULTS · {backtestResult.symbol}</b><small>{backtestResult.candles} M5 candles</small></div>
+          <div className="backtestStats">
+            <div><small>Win rate</small><b>{backtestResult.winRate}%</b></div>
+            <div><small>Net result</small><b>{backtestResult.netR}R</b></div>
+            <div><small>Total trades</small><b>{backtestResult.totalTrades}</b></div>
+            <div><small>Profit factor</small><b>{backtestResult.profitFactor}</b></div>
+            <div><small>Max drawdown</small><b>{backtestResult.maxDrawdownR}R</b></div>
+            <div><small>Wins / losses</small><b>{backtestResult.wins} / {backtestResult.losses}</b></div>
+          </div>
+          <p className="analysisHint">Model: {ENTRY_MODELS.find(item=>item.id===backtestResult.modelId)?.label || backtestResult.modelId} · Period: {new Date(backtestResult.periodStart).toLocaleDateString()} – {new Date(backtestResult.periodEnd).toLocaleDateString()} · Fixed 1:{backtestResult.rewardRisk} target. Open trades: {backtestResult.openTrades}. Historical results do not predict future performance.</p>
+          <div className="resultHead"><b>TRADE LOG</b><small>{backtestResult.trades.length} records</small></div>
+          {backtestResult.trades.length ? <div className="results">{backtestResult.trades.map(trade=><article className="result" key={trade.id}>
+            <div className="resultHead"><b>#{trade.id} · {trade.direction}</b><strong className={trade.outcome==="WIN"?"good":trade.outcome==="LOSS"?"bad":"wait"}>{trade.outcome} · {trade.pnlR}R</strong></div>
+            <small>Entry {trade.entry} · SL {trade.stopLoss} · TP {trade.takeProfit} · Exit {trade.exit}</small>
+            <p>{new Date(trade.entryTime).toLocaleString()} → {new Date(trade.exitTime).toLocaleString()}</p>
+          </article>)}</div> : <div className="empty"><b>No qualifying trades found</b><span>Try another model or a larger history window.</span></div>}
+        </>}
+      </section>}
 
       {page === "Trades" && <section className="panel pagePanel">
         <div className="head"><div><h2>Trades & approvals</h2><p>Review a strong scanner setup before sending it to MT5.</p></div><ShieldCheck /></div>
