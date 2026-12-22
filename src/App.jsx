@@ -1095,8 +1095,8 @@ export default function App() {
       <section className="panel appDownloadPanel">
         <div className="head"><div><h2>KYNTRA AI for Android</h2><p>Install the mobile app on your Android phone.</p></div><span className="appVersion">ANDROID APK</span></div>
         <div className="appDownloadActions">
-          <a className="apkDownload" href="https://github.com/ammakebi-hub/kyntra-ai/releases/download/android-apk/KYNTRA-AI.apk">DOWNLOAD APK <span>↓</span></a>
-          <a className="apkSecondary" href="https://github.com/ammakebi-hub/kyntra-ai/actions/workflows/android-apk.yml">Build status</a>
+          <a className="apkDownload" href="https://github.com/ammakebi-hub/pipnex-ai/releases/download/android-apk/KYNTRA-AI.apk">DOWNLOAD APK <span>↓</span></a>
+          <a className="apkSecondary" href="https://github.com/ammakebi-hub/pipnex-ai/actions/workflows/android-apk.yml">Build status</a>
         </div>
         <p className="appDownloadNote">If the APK release is not ready yet, check Build status. Install only the APK published from this KYNTRA AI repository.</p>
       </section>
