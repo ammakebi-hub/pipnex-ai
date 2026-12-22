@@ -1,4 +1,4 @@
-name: Build Pipnex AI Android APK
+name: Build KYNTRA AI Android APK
 
 on:
   workflow_dispatch:
@@ -55,12 +55,12 @@ jobs:
           ./gradlew assembleDebug
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Pipnex-AI.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk KYNTRA-AI.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pipnex-AI-Android-APK
+          name: KYNTRA-AI-Android-APK
           path: Pipnex-AI.apk
           retention-days: 30
 
@@ -68,7 +68,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-apk
-          name: Pipnex AI Android APK
+          name: KYNTRA AI Android APK
           prerelease: true
           make_latest: false
           files: Pipnex-AI.apk
