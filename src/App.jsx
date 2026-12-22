@@ -890,10 +890,10 @@ export default function App() {
           if (!candleCacheRef.current[pending.symbol]) candleCacheRef.current[pending.symbol] = {};
           candleCacheRef.current[pending.symbol][pending.timeframe] = normalized;
           const analyses = pending.runSmc ? inspectModels(normalized, pending.models) : [];
-          setResults(old => [
+          setResults(old => applyTopDownValidation([
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
             ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: normalized.at(-1)?.close }))
-          ]);
+          ], candleCacheRef.current));
           // Publish each symbol's APA cycle as soon as its own timeframe data is complete.
           // Other markets continue loading in the background; results already on screen remain visible.
           const symbolStillPending = Object.values(pendingRef.current).some(item => item.symbol === pending.symbol);
