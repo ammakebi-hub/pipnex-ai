@@ -39,6 +39,7 @@ const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 3
 import { APA_MODULES, apaModuleSignal, aggregateCandles, directionalBias } from "./lib/apa.js";
 import { advancedSmcSignal } from "./lib/advanced-smc.js";
 import { runWalkForwardBacktest } from "./lib/backtest.js";
+import StrategyBuilder from "./components/StrategyBuilder.jsx";
 
 function evaluateApaCycles(candleMap,symbol,name){
   const out=[], cycles=[
@@ -1211,7 +1212,7 @@ export default function App() {
       </header>
 
       <nav className="appNav" aria-label="Main navigation">
-        {["Dashboard", "Backtest", "Trades", "MT5", "Settings"].map(item => <button key={item} type="button" className={page === item ? "active" : ""} onClick={() => setPage(item)}>{item}</button>)}
+        {["Dashboard", "Strategy Builder", "Backtest", "Trades", "MT5", "Settings"].map(item => <button key={item} type="button" className={page === item ? "active" : ""} onClick={() => setPage(item)}>{item}</button>)}
       </nav>
 
       {page === "Dashboard" && <>
@@ -1302,6 +1303,8 @@ export default function App() {
       </section>
 
       </>}
+
+      {page === "Strategy Builder" && <StrategyBuilder />}
 
       {page === "Backtest" && <section className="panel pagePanel">
         <div className="head"><div><h2>Historical backtesting engine</h2><p>Walk-forward test using Deriv historical candles and your selected entry model. No live orders are placed.</p></div><Search /></div>
