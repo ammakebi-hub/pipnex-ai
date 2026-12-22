@@ -656,6 +656,7 @@ export default function App() {
   const [lastTickAt, setLastTickAt] = useState("");
   const [pics, setPics] = useState([]);
   const [backtestSymbol, setBacktestSymbol] = useState("R_10");
+  const [backtestStrategy, setBacktestStrategy] = useState("SMC");
   const [backtestModel, setBacktestModel] = useState("sweep_mss_fvg");
   const [backtestDepth, setBacktestDepth] = useState("2000");
   const [backtestBusy, setBacktestBusy] = useState(false);
@@ -1080,8 +1081,18 @@ export default function App() {
 
   const runBacktest = async () => {
     const market = marketList.find(item => item[0] === backtestSymbol);
-    const detector = MODEL_DETECTORS[backtestModel];
-    if (!detector) { setBacktestError("Selected model is not available for backtesting."); return; }
+    const detector = backtestStrategy === "SMC" ? MODEL_DETECTORS[backtestModel] : backtestStrategy === "ICT" ? ictSignal : null;
+    const apaIds = APA_MODULES.map(item => item.id);
+    if (backtestStrategy === "SMC" && !detector) { setBacktestError("Selected SMC model is not available for backtesting."); return; }
+    if (backtestStrategy === "APA" && !apaIds.includes(backtestModel)) { setBacktestError("Selected APA module is not available for backtesting."); return; }
+    const signalEvaluator = backtestStrategy === "APA" ? ({ d1Bars, h4Bars, h1Bars, m15Bars }) => {
+      const data = {
+        constant: d1Bars, context: h4Bars, mid: h1Bars, entry: h1Bars,
+        final: m15Bars, fta: m15Bars, higher: d1Bars
+      };
+      const signal = apaModuleSignal(backtestModel, data);
+      return Boolean(signal && signal.direction === directionalBias(d1Bars));
+    } : null;
     setBacktestBusy(true);
     setBacktestError("");
     setBacktestResult(null);
@@ -1143,7 +1154,7 @@ export default function App() {
         };
       });
       const result = runWalkForwardBacktest({
-        histories, detector, modelId: backtestModel,
+        histories, detector, signalEvaluator, strategyMode: backtestStrategy, modelId: backtestModel,
         symbol: backtestSymbol, name: market?.[1] || backtestSymbol, rewardRisk: 2.5
       });
       if (result.error) setBacktestError(result.error);
@@ -1359,10 +1370,11 @@ export default function App() {
       {page === "NewsIQ" && <NewsIQ />}
 
       {page === "Backtest" && <section className="panel pagePanel">
-        <div className="head"><div><h2>Historical backtesting engine</h2><p>SMC walk-forward test using Deriv historical candles and the selected SMC entry model. ICT and APA backtests are not integrated yet. No live orders are placed.</p></div><Search /></div>
+        <div className="head"><div><h2>Historical backtesting engine</h2><p>Strategy-specific walk-forward testing with Deriv historical candles. Each run is isolated to the selected SMC, ICT or APA mode. No live orders are placed.</p></div><Search /></div>
         <div className="controls backtestControls">
           <label>Market<select value={backtestSymbol} onChange={e=>setBacktestSymbol(e.target.value)}>{marketList.map(item=><option key={item[0]} value={item[0]}>{item[1]} · {item[0]}</option>)}</select></label>
-          <label>SMC entry model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{SMC_MODELS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          <label>Strategy<select value={backtestStrategy} onChange={e=>{setBacktestStrategy(e.target.value);setBacktestModel(e.target.value==="SMC"?"sweep_mss_fvg":e.target.value==="ICT"?"ict_raid_mss_fvg_ote":"apa-shift");setBacktestResult(null);setBacktestError("");}}><option value="SMC">SMC</option><option value="ICT">ICT</option><option value="APA">APA</option></select></label>
+          <label>{backtestStrategy} model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{(backtestStrategy==="SMC"?SMC_MODELS:backtestStrategy==="APA"?APA_MODULES:[{id:"ict_raid_mss_fvg_ote",label:"Liquidity Raid + MSS + FVG + OTE"}]).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           <label>M5 history<select value={backtestDepth} onChange={e=>setBacktestDepth(e.target.value)}><option value="1000">1,000 candles</option><option value="2000">2,000 candles</option><option value="3000">3,000 candles</option></select></label>
         </div>
         <div className="notice"><ShieldCheck /><span><b>Test rules:</b> D1 bias → H4 structure → H1 model → M15 confirmation → strongest single H4/H1 POI → POI retest → completed M5 MSS → next M5 open entry. Stop uses the MSS candle invalidation; target is 1:2.5. If stop and target touch in the same candle, the test counts the stop first.</span></div>
@@ -1378,7 +1390,7 @@ export default function App() {
             <div><small>Max drawdown</small><b>{backtestResult.maxDrawdownR}R</b></div>
             <div><small>Wins / losses</small><b>{backtestResult.wins} / {backtestResult.losses}</b></div>
           </div>
-          <p className="analysisHint">Model: {SMC_MODELS.find(item=>item.id===backtestResult.modelId)?.label || backtestResult.modelId} · Period: {new Date(backtestResult.periodStart).toLocaleDateString()} – {new Date(backtestResult.periodEnd).toLocaleDateString()} · Fixed 1:{backtestResult.rewardRisk} target. Open trades: {backtestResult.openTrades}. Historical results do not predict future performance.</p>
+          <p className="analysisHint">Model: {(backtestResult.strategyMode==="SMC"?SMC_MODELS:backtestResult.strategyMode==="APA"?APA_MODULES:[{id:"ict_raid_mss_fvg_ote",label:"Liquidity Raid + MSS + FVG + OTE"}]).find(item=>item.id===backtestResult.modelId)?.label || backtestResult.modelId} · Period: {new Date(backtestResult.periodStart).toLocaleDateString()} – {new Date(backtestResult.periodEnd).toLocaleDateString()} · Fixed 1:{backtestResult.rewardRisk} target. Open trades: {backtestResult.openTrades}. Historical results do not predict future performance.</p>
           <div className="resultHead"><b>TRADE LOG</b><small>{backtestResult.trades.length} records</small></div>
           {backtestResult.trades.length ? <div className="results">{backtestResult.trades.map(trade=><article className="result" key={trade.id}>
             <div className="resultHead"><b>#{trade.id} · {trade.direction}</b><strong className={trade.outcome==="WIN"?"good":trade.outcome==="LOSS"?"bad":"wait"}>{trade.outcome} · {trade.pnlR}R</strong></div>
