@@ -303,3 +303,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   .result{padding:12px}
 }
 @media(prefers-reduced-motion:reduce){.result:hover,.scan:hover{transform:none}}
+
+.entryModelSelect{display:flex;flex-direction:column;gap:8px;margin:14px 0 4px;max-width:560px}
+.entryModelSelect span{font-size:10px;font-weight:800;letter-spacing:.13em;color:#b7f34a}
+.entryModelSelect select{width:100%;min-height:44px;padding:10px 13px;border:1px solid #54733e;border-radius:10px;background:#101a18;color:#eff9f1;font:inherit;font-size:12px}
+.entryModelSelect select:focus-visible{outline:2px solid #b7f34a;outline-offset:3px}
