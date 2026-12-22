@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { runWalkForwardBacktest } from "../src/lib/backtest.js";
 
 function rising(count, seconds) {
+  const lastOpen = Math.floor(20_000_000 / seconds) * seconds - seconds;
   return Array.from({ length: count }, (_, i) => ({
-    epoch: i * seconds,
+    epoch: lastOpen - (count - 1 - i) * seconds,
     open: 100 + i * 0.1,
     high: 101 + i * 0.1,
     low: 99 + i * 0.1,
