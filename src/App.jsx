@@ -257,10 +257,12 @@ function applyTopDownValidation(results, candleCache) {
     const d1 = directionalBias(candles[1440]);
     const h4 = directionalBias(candles[240]);
     const h1 = directionalBias(candles[60]);
-    const aligned = Boolean(d1 && h4 && h1 && d1 === h4 && h4 === h1 && d1 === item.direction);
     const dailyPath = describeDailyPath(candles[1440], d1 || item.direction, item.price);
     const retracementPOI = d1 && item.direction === d1 ? findRetracementPOI(candleCache, item.symbol, d1, item.price) : { status: "WAIT", reason: "Candidate direction does not match the daily bias." };
-    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1 && d1 === h4 && h4 === h1 ? d1 : null, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath, retracementPOI };
+    // A counter-directional H4/H1 move is treated as a pullback, not as a trend reversal,
+    // but it must reach a mapped H4/H1 POI before the lower-timeframe confirmation sequence can qualify.
+    const aligned = Boolean(d1 && d1 === item.direction && (h4 === d1 || retracementPOI.status === "AT POI"));
+    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath, retracementPOI };
   });
 }
 
