@@ -255,7 +255,7 @@ function findRetracementPOI(candleCache, symbol, bias, livePrice) {
   if (!poi) return { status: "WAIT", reason: "No nearby H4/H1 order block or fair value gap has been confirmed as a pullback point of interest." };
   const avg = (poi.low + poi.high) / 2;
   const near = Math.abs(price - avg) <= Math.max(Math.abs(price) * 0.0003, (poi.high - poi.low) * 0.75);
-  return { status: near ? "AT POI" : "WAITING FOR POI", timeframe: poi.timeframe, type: poi.type, low: poi.low, high: poi.high, score: Number(poi.score.toFixed(2)), reason: near ? "Best-ranked single H4/H1 POI reached. Now wait for a confirmed M5 market structure shift (MSS) in the daily-bias direction." : "Best-ranked single H4/H1 POI selected. Wait for price to reach it; do not enter early." };
+  return { status: near ? "AT POI" : "WAITING FOR POI", timeframe: poi.timeframe, type: poi.type, low: poi.low, high: poi.high, epoch: poi.epoch, score: Number(poi.score.toFixed(2)), reason: near ? "Best-ranked single H4/H1 POI reached. Now wait for a confirmed M5 market structure shift (MSS) in the daily-bias direction." : "Best-ranked single H4/H1 POI selected. Wait for price to reach it; do not enter early." };
 }
 
 function barsAgeScore(index, length) {
@@ -269,27 +269,35 @@ function detectM5MSS(candles, direction, poi) {
   }
   const bars = candles.slice(0, -1);
   if (bars.length < 10) return { confirmed: false, reason: "Waiting for completed M5 candles." };
-  const last = bars.at(-1), prior = bars.slice(-11, -1);
-  const body = Math.abs(last.close - last.open);
-  const range = Math.max(last.high - last.low, Number.EPSILON);
-  const averageRange = prior.reduce((sum, bar) => sum + Math.max(0, bar.high - bar.low), 0) / prior.length;
-  const swingHigh = Math.max(...prior.slice(0, -2).map(bar => bar.high));
-  const swingLow = Math.min(...prior.slice(0, -2).map(bar => bar.low));
-  const bullish = direction === "BUY" && last.close > swingHigh && last.close > last.open;
-  const bearish = direction === "SELL" && last.close < swingLow && last.close < last.open;
-  const displacement = body / range >= 0.5 && range >= averageRange * 1.05;
-  const afterPoi = Number.isFinite(Number(poi.epoch)) ? last.epoch > Number(poi.epoch) : true;
-  const confirmed = (bullish || bearish) && displacement && afterPoi;
-  return {
-    confirmed,
-    direction: confirmed ? direction : null,
-    epoch: last.epoch,
-    breakLevel: direction === "BUY" ? swingHigh : swingLow,
-    reason: confirmed
-      ? "Completed M5 candle displaced through the recent swing " + (direction === "BUY" ? "high" : "low") + " after the selected POI."
-      : "No qualifying M5 MSS yet. Wait for a completed displacement candle to close beyond the recent swing in the daily-bias direction."
-  };
+  const poiEpoch = Number(poi.epoch);
+  const firstAfterPoi = Number.isFinite(poiEpoch) ? bars.findIndex(bar => bar.epoch > poiEpoch) : 0;
+  if (firstAfterPoi < 0 || bars.length - firstAfterPoi < 2) {
+    return { confirmed: false, reason: "Waiting for price to revisit the selected POI after it formed." };
+  }
+  for (let index = bars.length - 1; index >= Math.max(firstAfterPoi + 1, bars.length - 3); index--) {
+    const last = bars[index], prior = bars.slice(index - 10, index);
+    if (prior.length < 8) continue;
+    const structureBars = prior.slice(0, -2);
+    const swingHigh = Math.max(...structureBars.map(bar => bar.high));
+    const swingLow = Math.min(...structureBars.map(bar => bar.low));
+    const body = Math.abs(last.close - last.open);
+    const range = Math.max(last.high - last.low, Number.EPSILON);
+    const averageRange = prior.reduce((sum, bar) => sum + Math.max(0, bar.high - bar.low), 0) / prior.length;
+    const bullish = direction === "BUY" && last.close > swingHigh && last.close > last.open;
+    const bearish = direction === "SELL" && last.close < swingLow && last.close < last.open;
+    const displacement = body / range >= 0.5 && range >= averageRange * 1.05;
+    const poiRevisited = bars.slice(firstAfterPoi, index + 1).some(bar => bar.low <= poi.high && bar.high >= poi.low);
+    const stillHeld = direction === "BUY" ? bars.at(-1).close > swingHigh : bars.at(-1).close < swingLow;
+    if ((bullish || bearish) && displacement && poiRevisited && stillHeld) {
+      return { confirmed: true, direction, epoch: last.epoch,
+        breakLevel: direction === "BUY" ? swingHigh : swingLow,
+        reason: "Completed M5 displacement broke structure after price revisited the selected POI; the break remains held." };
+    }
+  }
+  return { confirmed: false,
+    reason: "No recent qualifying M5 MSS yet. Price must revisit the selected POI, then close with displacement beyond structure in the daily-bias direction." };
 }
+
 
 function applyTopDownValidation(results, candleCache) {
   return results.map(item => {
