@@ -240,14 +240,55 @@ function findRetracementPOI(candleCache, symbol, bias, livePrice) {
       }
     }
   }
-  const valid = zones.map(zone => ({ ...zone, distance: price < zone.low ? zone.low - price : price > zone.high ? price - zone.high : 0 }))
+  const valid = zones.map(zone => {
+      const distance = price < zone.low ? zone.low - price : price > zone.high ? price - zone.high : 0;
+      const width = Math.max(zone.high - zone.low, Number.EPSILON);
+      const freshness = barsAgeScore(zone.index, (candleCache[symbol]?.[zone.timeframe === "H4" ? 240 : 60] || []).length);
+      const htfWeight = zone.timeframe === "H4" ? 3 : 2;
+      const typeWeight = zone.type.includes("order block") ? 2 : 1;
+      const proximity = 1 / (1 + distance / Math.max(Math.abs(price) * 0.0005, width));
+      return { ...zone, distance, score: htfWeight + typeWeight + freshness * 2 + proximity * 3 };
+    })
     .filter(zone => zone.distance <= Math.max(Math.abs(price) * 0.002, 0.0000001))
-    .sort((a,b) => a.distance - b.distance || b.index - a.index);
+    .sort((a,b) => b.score - a.score || a.distance - b.distance || b.index - a.index);
   const poi = valid[0];
   if (!poi) return { status: "WAIT", reason: "No nearby H4/H1 order block or fair value gap has been confirmed as a pullback point of interest." };
   const avg = (poi.low + poi.high) / 2;
   const near = Math.abs(price - avg) <= Math.max(Math.abs(price) * 0.0003, (poi.high - poi.low) * 0.75);
-  return { status: near ? "AT POI" : "WAITING FOR POI", timeframe: poi.timeframe, type: poi.type, low: poi.low, high: poi.high, reason: near ? "Price has reached the higher-timeframe POI. Wait for M15 refinement and M5 entry confirmation." : "Price is approaching the higher-timeframe POI. Wait; do not enter early." };
+  return { status: near ? "AT POI" : "WAITING FOR POI", timeframe: poi.timeframe, type: poi.type, low: poi.low, high: poi.high, score: Number(poi.score.toFixed(2)), reason: near ? "Best-ranked single H4/H1 POI reached. Now wait for a confirmed M5 market structure shift (MSS) in the daily-bias direction." : "Best-ranked single H4/H1 POI selected. Wait for price to reach it; do not enter early." };
+}
+
+function barsAgeScore(index, length) {
+  const age = Math.max(0, length - 1 - index);
+  return Math.max(0, 1 - age / 35);
+}
+
+function detectM5MSS(candles, direction, poi) {
+  if (!Array.isArray(candles) || candles.length < 12 || !direction || !poi) {
+    return { confirmed: false, reason: "Waiting for a valid M5 history and selected higher-timeframe POI." };
+  }
+  const bars = candles.slice(0, -1);
+  if (bars.length < 10) return { confirmed: false, reason: "Waiting for completed M5 candles." };
+  const last = bars.at(-1), prior = bars.slice(-11, -1);
+  const body = Math.abs(last.close - last.open);
+  const range = Math.max(last.high - last.low, Number.EPSILON);
+  const averageRange = prior.reduce((sum, bar) => sum + Math.max(0, bar.high - bar.low), 0) / prior.length;
+  const swingHigh = Math.max(...prior.slice(0, -2).map(bar => bar.high));
+  const swingLow = Math.min(...prior.slice(0, -2).map(bar => bar.low));
+  const bullish = direction === "BUY" && last.close > swingHigh && last.close > last.open;
+  const bearish = direction === "SELL" && last.close < swingLow && last.close < last.open;
+  const displacement = body / range >= 0.5 && range >= averageRange * 1.05;
+  const afterPoi = Number.isFinite(Number(poi.epoch)) ? last.epoch > Number(poi.epoch) : true;
+  const confirmed = (bullish || bearish) && displacement && afterPoi;
+  return {
+    confirmed,
+    direction: confirmed ? direction : null,
+    epoch: last.epoch,
+    breakLevel: direction === "BUY" ? swingHigh : swingLow,
+    reason: confirmed
+      ? "Completed M5 candle displaced through the recent swing " + (direction === "BUY" ? "high" : "low") + " after the selected POI."
+      : "No qualifying M5 MSS yet. Wait for a completed displacement candle to close beyond the recent swing in the daily-bias direction."
+  };
 }
 
 function applyTopDownValidation(results, candleCache) {
@@ -260,10 +301,13 @@ function applyTopDownValidation(results, candleCache) {
     const h1 = directionalBias(candles[60]);
     const dailyPath = describeDailyPath(candles[1440], d1 || item.direction, item.price);
     const retracementPOI = d1 && item.direction === d1 ? findRetracementPOI(candleCache, item.symbol, d1, item.price) : { status: "WAIT", reason: "Candidate direction does not match the daily bias." };
-    // A counter-directional H4/H1 move is treated as a pullback, not as a trend reversal,
-    // but it must reach a mapped H4/H1 POI before the lower-timeframe confirmation sequence can qualify.
+    const m5MSS = d1 && item.direction === d1 && retracementPOI.status === "AT POI"
+      ? detectM5MSS(candles[5], d1, retracementPOI)
+      : { confirmed: false, reason: "Wait until price reaches the selected H4/H1 POI before looking for M5 MSS." };
+    // H4/H1 retracements are acceptable only at the selected POI. Every entry waits
+    // for a completed M5 displacement close through structure in the D1 direction.
     const aligned = Boolean(d1 && d1 === item.direction && (h4 === d1 || retracementPOI.status === "AT POI"));
-    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath, retracementPOI };
+    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath, retracementPOI, m5MSS };
   });
 }
 
@@ -471,7 +515,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
   // APA modules remain independent. Try every qualifying candidate because the
   // first model in a group may have stale/invalid risk geometry while another
   // module in the same cycle has a valid entry and liquidity target.
-  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned && item.direction === item.topDownBias);
+  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned && item.direction === item.topDownBias && item.retracementPOI?.status === "AT POI" && item.m5MSS?.confirmed);
   const apaGroups = new Map();
   for (const item of apa) {
     const key = [item.symbol, item.cycle, item.direction].join("|");
@@ -498,7 +542,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     if (targetedOptions.length) candidates.push(targetedOptions[0]);
   }
 
-  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe === 5 && item.topDownAligned && item.direction === item.topDownBias && item.retracementPOI?.status === "AT POI" &&
+  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe === 5 && item.topDownAligned && item.direction === item.topDownBias && item.retracementPOI?.status === "AT POI" && item.m5MSS?.confirmed &&
     results.some(stage => stage.symbol === item.symbol && stage.timeframe === 60 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned) &&
     results.some(stage => stage.symbol === item.symbol && stage.timeframe === 15 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned));
   const groups = new Map();
