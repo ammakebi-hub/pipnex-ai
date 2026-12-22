@@ -314,7 +314,7 @@ function applyTopDownValidation(results, candleCache) {
       : { confirmed: false, reason: "Wait until price reaches the selected H4/H1 POI before looking for M5 MSS." };
     // H4/H1 retracements are acceptable only at the selected POI. Every entry waits
     // for a completed M5 displacement close through structure in the D1 direction.
-    const aligned = Boolean(d1 && d1 === item.direction && (h4 === d1 || retracementPOI.status === "AT POI"));
+    const aligned = Boolean(d1 && h4 === d1 && d1 === item.direction);
     return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath, retracementPOI, m5MSS };
   });
 }
@@ -1284,12 +1284,12 @@ export default function App() {
           <div className="resultHead"><b>MODEL CHECKS · DAILY-BIAS ALIGNED</b><small>{results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).length} checks returned</small></div>
           <p className="analysisHint">Opposite-direction model candidates are excluded. These are diagnostic checks, not additional trade signals. Only the single final signal above can be acted on.</p>
           <div className="results">{results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).map((item, index) => <article className="result analysisResult" key={item.symbol + "-" + item.timeframe + "-" + item.modelId + "-" + index}>
-            <div className="resultHead"><b>{item.name || item.symbol} · {TF_LABEL[item.timeframe] || item.timeframeLabel}</b><strong className={item.status === "SETUP FOUND" ? "good" : "wait"}>{item.status}</strong></div>
+            <div className="resultHead"><b>{item.name || item.symbol} · {TF_LABEL[item.timeframe] || item.timeframeLabel}</b><strong className="wait">{item.status === "WAIT" || item.status === "FEED ERROR" || item.status === "NO RESPONSE" ? item.status : "PATTERN ONLY · WAIT"}</strong></div>
             <small>{item.model || item.modelId} · {item.direction || "WAIT"}</small>
             <p>{item.reason || "No additional detail returned."}</p>
           </article>)}</div>
         </div>}
-        <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. APA modules are evaluated independently using their own provisional automated rules; visually verify the original APA formation and entry trigger before execution. SMC confirmations are scored separately and do not gate APA modules.</span></div>
+        <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. Individual APA/SMC pattern detections are diagnostics only, never entry signals. Every published signal must pass D1 bias, H4 structure, H1 model, M15 refinement, the strongest single H4/H1 POI retest, and a completed same-direction M5 MSS. One strongest signal maximum per market; otherwise WAIT.</span></div>
       </section>
 
       <section className="panel appDownloadPanel">
