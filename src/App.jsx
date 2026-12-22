@@ -42,6 +42,7 @@ import { runWalkForwardBacktest } from "./lib/backtest.js";
 import StrategyBuilder from "./components/StrategyBuilder.jsx";
 import PositionSizeCalculator from "./components/PositionSizeCalculator.jsx";
 import MarketHeatmap from "./components/MarketHeatmap.jsx";
+import PropPass from "./components/PropPass.jsx";
 
 function evaluateApaCycles(candleMap,symbol,name){
   const out=[], cycles=[
@@ -1214,7 +1215,7 @@ export default function App() {
       </header>
 
       <nav className="appNav" aria-label="Main navigation">
-        {["Dashboard", "Strategy Builder", "Position Size", "Market Heatmap", "Backtest", "Trades", "MT5", "Settings"].map(item => <button key={item} type="button" className={page === item ? "active" : ""} onClick={() => setPage(item)}>{item}</button>)}
+        {["Dashboard", "Strategy Builder", "Position Size", "Market Heatmap", "PropPass", "Backtest", "Trades", "MT5", "Settings"].map(item => <button key={item} type="button" className={page === item ? "active" : ""} onClick={() => setPage(item)}>{item}</button>)}
       </nav>
 
       {page === "Dashboard" && <>
@@ -1309,6 +1310,7 @@ export default function App() {
       {page === "Strategy Builder" && <StrategyBuilder />}
       {page === "Position Size" && <PositionSizeCalculator />}
       {page === "Market Heatmap" && <MarketHeatmap markets={selected.map(symbol => marketList.find(item => item[0] === symbol)).filter(Boolean)} ticks={ticks} results={results} connected={connected} />}
+      {page === "PropPass" && <PropPass />}
 
       {page === "Backtest" && <section className="panel pagePanel">
         <div className="head"><div><h2>Historical backtesting engine</h2><p>Walk-forward test using Deriv historical candles and your selected entry model. No live orders are placed.</p></div><Search /></div>
