@@ -21,11 +21,15 @@ const ENDPOINTS = [
 ];
 
 const SMC_MODELS = [
-  { id: "sweep_mss_fvg", label: "Liquidity Sweep + MSS + FVG" },
-  { id: "sweep_bpr", label: "Liquidity Sweep + BPR" },
-  { id: "sweep_mss_bb_fvg", label: "Sweep + MSS + Breaker Block + FVG" },
-  { id: "qml", label: "QML reversal" }
+  { id: "sweep_mss_fvg", label: "Sweep → MSS → FVG" },
+  { id: "sweep_bpr", label: "Sweep → Balanced Price Range" },
+  { id: "sweep_mss_bb_fvg", label: "Sweep → MSS → Breaker Block → FVG" },
+  { id: "qml", label: "Quasimodo (QML) Reversal" }
 ];
+const ICT_MODELS = [
+  { id: "ict_raid_mss_fvg_ote", label: "ICT Liquidity Raid → MSS → FVG → OTE" }
+];
+const STRATEGY_MODELS = { SMC: SMC_MODELS, ICT: ICT_MODELS, APA: APA_MODULES };
 const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", reason });
 
 const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 30: "M30", 15: "M15", 5: "M5", 3: "M3" };
@@ -39,7 +43,7 @@ import MarketHeatmap from "./components/MarketHeatmap.jsx";
 import PropPass from "./components/PropPass.jsx";
 import NewsIQ from "./components/NewsIQ.jsx";
 
-function evaluateApaCycles(candleMap,symbol,name){
+function evaluateApaCycles(candleMap,symbol,name,selectedModel){
   const out=[], cycles=[
     {label:"APA Weekly Cycle",biasTf:10080,contextTf:240,midTf:30,entryTf:5,finalTf:3,ftaTf:1440,higherTf:1440,fta:[1440,60]},
     {label:"APA Monthly Cycle",biasTf:43200,contextTf:1440,midTf:60,entryTf:15,finalTf:3,ftaTf:10080,higherTf:10080,fta:[10080,240]}
@@ -50,7 +54,7 @@ function evaluateApaCycles(candleMap,symbol,name){
     if(cycle.fta.some(tf=>{const b=directionalBias(candleMap[tf]);return b&&b!==bias;}))continue;
     const data={constant:candleMap[cycle.biasTf],context:candleMap[cycle.contextTf],mid:candleMap[cycle.midTf],entry:candleMap[cycle.entryTf],final:candleMap[cycle.finalTf],fta:candleMap[cycle.ftaTf],higher:candleMap[cycle.higherTf]};
     if(!data.entry||!data.final)continue;
-    for(const module of APA_MODULES){
+    for(const module of APA_MODULES.filter(item=>!selectedModel||item.id===selectedModel)){
       const sig=apaModuleSignal(module.id,data);
       if(!sig||sig.direction!==bias||!Number.isFinite(sig.invalidation))continue;
       // APA modules retain their own module-specific confirmations.
@@ -640,10 +644,13 @@ export default function App() {
   const [showMarketPicker, setShowMarketPicker] = useState(false);
   const [marketList, setMarketList] = useState(MARKETS);
   const [strategyMode, setStrategyMode] = useState("SMC");
-  const [enabledModels] = useState(SMC_MODELS.map(model => model.id));
+  const [selectedEntryModel, setSelectedEntryModel] = useState(SMC_MODELS[0].id);
+  const enabledModels = strategyMode === "SMC" ? [selectedEntryModel] : [];
   const [timeframes, setTimeframes] = useState([60, 15, 5]);
   const strategyModeRef = useRef(strategyMode);
   strategyModeRef.current = strategyMode;
+  const selectedEntryModelRef = useRef(selectedEntryModel);
+  selectedEntryModelRef.current = selectedEntryModel;
   const [results, setResults] = useState([]);
   const [newsRiskEvents, setNewsRiskEvents] = useState([]);
   const [newsRiskUpdated, setNewsRiskUpdated] = useState("");
@@ -939,7 +946,7 @@ export default function App() {
             ]);
             const symbolStillPending = Object.values(pendingRef.current).some(item => item.symbol === pending.symbol);
             if (!symbolStillPending && strategyModeRef.current === "APA") {
-              const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name);
+              const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name, selectedEntryModelRef.current);
               if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
             }
             if (Object.keys(pendingRef.current).length === 0) {
@@ -1002,7 +1009,7 @@ export default function App() {
           const normalized = pending.aggregatePeriod ? aggregateCandles(parsed, pending.aggregatePeriod) : parsed;
           if (!candleCacheRef.current[pending.symbol]) candleCacheRef.current[pending.symbol] = {};
           candleCacheRef.current[pending.symbol][pending.timeframe] = normalized;
-          const analyses = pending.runSmc ? inspectModels(normalized, pending.models) : pending.runIct ? [ictSignal(normalized)] : [];
+          const analyses = pending.runSmc ? inspectModels(normalized, pending.models) : pending.runIct ? [{ ...ictSignal(normalized), modelId: pending.selectedModel }] : [];
           setResults(old => applyTopDownValidation([
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
             ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: normalized.at(-1)?.close }))
@@ -1011,7 +1018,7 @@ export default function App() {
           // Other markets continue loading in the background; results already on screen remain visible.
           const symbolStillPending = Object.values(pendingRef.current).some(item => item.symbol === pending.symbol);
           if (!symbolStillPending && strategyModeRef.current === "APA") {
-            const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name);
+            const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name, selectedEntryModelRef.current);
             if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
           }
           if (Object.keys(pendingRef.current).length === 0) {
@@ -1205,7 +1212,8 @@ export default function App() {
           symbol, name: market ? market[1] : symbol, models: [...enabledModels],
           timeframe, sourceTimeframe, aggregatePeriod: synthetic ? timeframe : null,
           runSmc: strategyMode === "SMC" && !synthetic && [60, 15, 5].includes(timeframe),
-          runIct: strategyMode === "ICT" && !synthetic && [60, 15, 5].includes(timeframe), reqId
+          runIct: strategyMode === "ICT" && !synthetic && [60, 15, 5].includes(timeframe), reqId,
+          selectedModel: selectedEntryModel
         };
         pendingRef.current[reqId] = request;
         requests.push(request);
@@ -1301,8 +1309,9 @@ export default function App() {
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
           <div className="pickerTitle"><b>STRATEGY MODE</b><small>One active strategy</small></div>
-          <div className="modelOptions">{["SMC","ICT","APA"].map(mode => <button type="button" key={mode} className={strategyMode===mode ? "modelChip active" : "modelChip"} aria-pressed={strategyMode===mode} onClick={() => {setStrategyMode(mode);setResults([]);}}>{strategyMode===mode ? "✓ " : ""}{mode}</button>)}</div>
-          <p>Only the selected strategy runs. SMC, ICT and APA are kept separate.</p>
+          <div className="modelOptions">{["SMC","ICT","APA"].map(mode => <button type="button" key={mode} className={strategyMode===mode ? "modelChip active" : "modelChip"} aria-pressed={strategyMode===mode} onClick={() => {setStrategyMode(mode);setSelectedEntryModel(STRATEGY_MODELS[mode][0].id);setResults([]);}}>{strategyMode===mode ? "✓ " : ""}{mode}</button>)}</div>
+          <label className="entryModelSelect"><span>{strategyMode} ENTRY MODEL</span><select value={selectedEntryModel} onChange={event=>{setSelectedEntryModel(event.target.value);setResults([]);}}>{STRATEGY_MODELS[strategyMode].map(model=><option key={model.id} value={model.id}>{model.label}</option>)}</select></label>
+          <p>Each strategy runs only its own selected entry model. Switching strategy changes the available model list.</p>
         </div>
         <div className="marketSelectBar">
           <button type="button" className="marketSelectButton" aria-expanded={showMarketPicker} onClick={() => setShowMarketPicker(value => !value)}>
