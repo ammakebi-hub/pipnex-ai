@@ -642,7 +642,6 @@ export default function App() {
   const [strategyMode, setStrategyMode] = useState("SMC");
   const [enabledModels] = useState(SMC_MODELS.map(model => model.id));
   const [timeframes, setTimeframes] = useState([60, 15, 5]);
-  const [apaEnabled, setApaEnabled] = useState(false);
   const strategyModeRef = useRef(strategyMode);
   strategyModeRef.current = strategyMode;
   const [results, setResults] = useState([]);
@@ -657,7 +656,7 @@ export default function App() {
   const [lastTickAt, setLastTickAt] = useState("");
   const [pics, setPics] = useState([]);
   const [backtestSymbol, setBacktestSymbol] = useState("R_10");
-  const [backtestModel, setBacktestModel] = useState("sweep");
+  const [backtestModel, setBacktestModel] = useState("sweep_mss_fvg");
   const [backtestDepth, setBacktestDepth] = useState("2000");
   const [backtestBusy, setBacktestBusy] = useState(false);
   const [backtestError, setBacktestError] = useState("");
@@ -674,8 +673,6 @@ export default function App() {
   const candleCacheRef = useRef({});
   const scanSymbolsRef = useRef([]);
   const tickSubscriptionsRef = useRef(new Set());
-  const apaEnabledRef = useRef(apaEnabled);
-  apaEnabledRef.current = apaEnabled;
 
   useEffect(() => {
     let active = true;
@@ -1012,7 +1009,7 @@ export default function App() {
           // Publish each symbol's APA cycle as soon as its own timeframe data is complete.
           // Other markets continue loading in the background; results already on screen remain visible.
           const symbolStillPending = Object.values(pendingRef.current).some(item => item.symbol === pending.symbol);
-          if (!symbolStillPending && apaEnabledRef.current) {
+          if (!symbolStillPending && strategyModeRef.current === "APA") {
             const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name);
             if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
           }
