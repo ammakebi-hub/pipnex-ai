@@ -277,8 +277,12 @@ function detectM5MSS(candles, direction, poi) {
   const bars = candles;
   if (bars.length < 10) return { confirmed: false, reason: "Waiting for completed M5 candles." };
   const poiEpoch = Number(poi.epoch);
-  const firstAfterPoi = Number.isFinite(poiEpoch) ? bars.findIndex(bar => bar.epoch > poiEpoch) : 0;
-  if (firstAfterPoi < 0 || bars.length - firstAfterPoi < 2) {
+  const poiIndex = Number.isFinite(poiEpoch) ? bars.findIndex(bar => bar.epoch > poiEpoch) : 0;
+  // The selected H4/H1 POI can be older than the 150-bar M5 history window.
+  // Search the available M5 window for a fresh POI revisit instead of
+  // rejecting the setup because its origin candle is outside that window.
+  const firstAfterPoi = poiIndex >= 0 ? poiIndex : 0;
+  if (bars.length - firstAfterPoi < 2) {
     return { confirmed: false, reason: "Waiting for price to revisit the selected POI after it formed." };
   }
   for (let index = bars.length - 1; index >= Math.max(firstAfterPoi + 1, bars.length - 3); index--) {
