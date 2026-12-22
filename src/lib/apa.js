@@ -6,7 +6,7 @@ export const APA_MODULES = [
   { id: "apa-liquidity", label: "APA · Liquidity Engineering Entry Module" }
 ];
 
-function aggregateCandles(candles, period) {
+export function aggregateCandles(candles, period) {
   const groups = new Map();
   for (const candle of candles) {
     if (!Number.isFinite(candle.epoch)) continue;
@@ -31,7 +31,7 @@ function aggregateCandles(candles, period) {
   return [...groups.values()].sort((a, b) => a.epoch - b.epoch);
 }
 
-function directionalBias(candles) {
+export function directionalBias(candles) {
   if (!candles || candles.length < 12) return null;
   const recent = candles.slice(-12), last = recent.at(-1);
   const prior = recent.slice(0, -1);
