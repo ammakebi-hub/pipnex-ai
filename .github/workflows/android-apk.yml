@@ -61,7 +61,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KYNTRA-AI-Android-APK
-          path: Pipnex-AI.apk
+          path: KYNTRA-AI.apk
           retention-days: 30
 
       - name: Publish APK download
@@ -71,7 +71,7 @@ jobs:
           name: KYNTRA AI Android APK
           prerelease: true
           make_latest: false
-          files: Pipnex-AI.apk
+          files: KYNTRA-AI.apk
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
