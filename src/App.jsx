@@ -25,12 +25,19 @@ const ENTRY_MODELS = [
   { id: "structure", label: "BOS / MSS" },
   { id: "fvg", label: "Fair value gap" },
   { id: "orderblock", label: "Order block" },
-  { id: "retest", label: "Break & retest" }
+  { id: "retest", label: "Break & retest" },
+  { id: "sweep_mss_fvg", label: "Sweep + MSS + FVG" },
+  { id: "sweep_bpr", label: "Sweep + BPR" },
+  { id: "smt_mss_ifvg", label: "SMT + MSS + IFVG" },
+  { id: "smt_mss_bb", label: "SMT + MSS + Breaker Block" },
+  { id: "sweep_mss_bb_fvg", label: "Sweep + MSS + BB + FVG" },
+  { id: "qml", label: "QML reversal" }
 ];
 const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", reason });
 
 const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 30: "M30", 15: "M15", 5: "M5", 3: "M3" };
 import { APA_MODULES, apaModuleSignal, aggregateCandles, directionalBias } from "./lib/apa.js";
+import { advancedSmcSignal } from "./lib/advanced-smc.js";
 
 function evaluateApaCycles(candleMap,symbol,name){
   const out=[], cycles=[
@@ -182,7 +189,7 @@ function detectRetest(c) {
   return WAIT("Break & retest", "No recent breakout followed by a confirmed retest close.");
 }
 
-const MODEL_DETECTORS = { sweep: detectLiquiditySweep, trendline: detectTrendlineLiquidity, structure: detectStructure, fvg: detectFVG, orderblock: detectOrderBlock, retest: detectRetest };
+const MODEL_DETECTORS = { sweep: detectLiquiditySweep, trendline: detectTrendlineLiquidity, structure: detectStructure, fvg: detectFVG, orderblock: detectOrderBlock, retest: detectRetest, sweep_mss_fvg: c => advancedSmcSignal("sweep_mss_fvg", c), sweep_bpr: c => advancedSmcSignal("sweep_bpr", c), smt_mss_ifvg: c => advancedSmcSignal("smt_mss_ifvg", c), smt_mss_bb: c => advancedSmcSignal("smt_mss_bb", c), sweep_mss_bb_fvg: c => advancedSmcSignal("sweep_mss_bb_fvg", c), qml: c => advancedSmcSignal("qml", c) };
 function inspectModels(candles, enabledModels) {
   return enabledModels.map(id => {
     const definition = ENTRY_MODELS.find(item => item.id === id);
