@@ -825,7 +825,7 @@ export default function App() {
           const normalized = pending.aggregatePeriod ? aggregateCandles(parsed, pending.aggregatePeriod) : parsed;
           if (!candleCacheRef.current[pending.symbol]) candleCacheRef.current[pending.symbol] = {};
           candleCacheRef.current[pending.symbol][pending.timeframe] = normalized;
-          const analyses = pending.runSmc ? inspectModels(normalized, pending.models).filter(item => item.status === "SETUP FOUND") : [];
+          const analyses = pending.runSmc ? inspectModels(normalized, pending.models) : [];
           setResults(old => [
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
             ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: normalized.at(-1)?.close }))
@@ -1080,6 +1080,15 @@ export default function App() {
             {result.liquidityConfluence && <div className="resultMeta"><b>Liquidity confluence:</b> {result.liquidityConfluence}{result.liquidityTouches ? ` · ${result.liquidityTouches} touches` : ""}</div>}
             {result.invalidation !== undefined && <div className="resultMeta invalidationX"><b>✕ {result.invalidationLabel || "INVALIDATION X"}:</b> {result.invalidation}<small>{result.invalidationReason || "A completed candle crossing this structural level invalidates the setup."}</small></div>}
           </article>)}</div>}
+        {!!results.filter(item => item.timeframe && item.modelId).length && <div className="analysisLog">
+          <div className="resultHead"><b>MODEL-BY-MODEL ANALYSIS</b><small>{results.filter(item => item.timeframe && item.modelId).length} checks returned</small></div>
+          <p className="analysisHint">Every enabled model is shown, including WAIT results, so you can see exactly what the scanner checked and why a setup did not qualify.</p>
+          <div className="results">{results.filter(item => item.timeframe && item.modelId).map((item, index) => <article className="result analysisResult" key={item.symbol + "-" + item.timeframe + "-" + item.modelId + "-" + index}>
+            <div className="resultHead"><b>{item.name || item.symbol} · {TF_LABEL[item.timeframe] || item.timeframeLabel}</b><strong className={item.status === "SETUP FOUND" ? "good" : "wait"}>{item.status}</strong></div>
+            <small>{item.model || item.modelId} · {item.direction || "WAIT"}</small>
+            <p>{item.reason || "No additional detail returned."}</p>
+          </article>)}</div>
+        </div>}
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. APA modules are evaluated independently using their own provisional automated rules; visually verify the original APA formation and entry trigger before execution. SMC confirmations are scored separately and do not gate APA modules.</span></div>
       </section>
 
