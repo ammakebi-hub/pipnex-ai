@@ -22,6 +22,60 @@ function validDirection(result, direction) {
   return result && result.status === "SETUP FOUND" && result.direction === direction;
 }
 
+function selectBacktestPoi(h4Bars, h1Bars, direction, price) {
+  const zones = [];
+  for (const frame of [{ bars: h4Bars, label: "H4", weight: 3 }, { bars: h1Bars, label: "H1", weight: 2 }]) {
+    const bars = frame.bars;
+    for (let i = Math.max(2, bars.length - 35); i < bars.length - 2; i++) {
+      const bar = bars[i], next = bars[i + 1], after = bars[i + 2];
+      if (direction === "BUY") {
+        if (bar.close < bar.open && next.close > next.open && after.close > after.open && after.close > bar.high)
+          zones.push({ low: bar.low, high: bar.high, epoch: bar.epoch, type: "OB", weight: 2, tf: frame.label, tfWeight: frame.weight });
+        if (after.low > bar.high)
+          zones.push({ low: bar.high, high: after.low, epoch: after.epoch, type: "FVG", weight: 1, tf: frame.label, tfWeight: frame.weight });
+      } else {
+        if (bar.close > bar.open && next.close < next.open && after.close < after.open && after.close < bar.low)
+          zones.push({ low: bar.low, high: bar.high, epoch: bar.epoch, type: "OB", weight: 2, tf: frame.label, tfWeight: frame.weight });
+        if (after.high < bar.low)
+          zones.push({ low: after.high, high: bar.low, epoch: after.epoch, type: "FVG", weight: 1, tf: frame.label, tfWeight: frame.weight });
+      }
+    }
+  }
+  return zones.map(zone => {
+    const distance = price < zone.low ? zone.low - price : price > zone.high ? price - zone.high : 0;
+    const width = Math.max(zone.high - zone.low, Number.EPSILON);
+    return { ...zone, distance, score: zone.tfWeight + zone.weight + 3 / (1 + distance / Math.max(Math.abs(price) * 0.0005, width)) };
+  }).filter(zone => zone.distance <= Math.max(Math.abs(price) * 0.002, 1e-10))
+    .sort((a, b) => b.score - a.score || a.distance - b.distance)[0] || null;
+}
+
+function findPostPoiMss(m5Bars, direction, poi) {
+  if (!poi || m5Bars.length < 12) return null;
+  const firstAfterPoi = m5Bars.findIndex(bar => bar.epoch > poi.epoch);
+  if (firstAfterPoi < 8) return null;
+  const last = m5Bars.length - 1;
+  for (let i = last; i >= Math.max(firstAfterPoi + 1, last - 2); i--) {
+    const candle = m5Bars[i], prior = m5Bars.slice(i - 10, i);
+    if (prior.length < 8) continue;
+    const structure = prior.slice(0, -2);
+    const swingHigh = Math.max(...structure.map(bar => bar.high));
+    const swingLow = Math.min(...structure.map(bar => bar.low));
+    const body = Math.abs(candle.close - candle.open);
+    const range = Math.max(candle.high - candle.low, Number.EPSILON);
+    const averageRange = prior.reduce((sum, bar) => sum + Math.max(0, bar.high - bar.low), 0) / prior.length;
+    const displacement = body / range >= 0.5 && range >= averageRange * 1.05;
+    const breaks = direction === "BUY"
+      ? candle.close > swingHigh && candle.close > candle.open
+      : candle.close < swingLow && candle.close < candle.open;
+    const retested = m5Bars.slice(firstAfterPoi, i + 1).some(bar => bar.low <= poi.high && bar.high >= poi.low);
+    if (breaks && displacement && retested) return {
+      index: i, epoch: candle.epoch,
+      invalidation: direction === "BUY" ? candle.low : candle.high
+    };
+  }
+  return null;
+}
+
 export function runWalkForwardBacktest({ histories, detector, modelId, symbol, name, rewardRisk = 2.5 }) {
   const d1 = histories[1440] || [], h4 = histories[240] || [], h1 = histories[60] || [];
   const m15 = histories[15] || [], m5 = histories[5] || [];
@@ -78,7 +132,8 @@ export function runWalkForwardBacktest({ histories, detector, modelId, symbol, n
     const pnlR = bias === "BUY" ? (exit - entry) / risk : (entry - exit) / risk;
     trades.push({
       id: trades.length + 1, symbol, name, direction: bias,
-      signalTime: new Date(signalCloseEpoch * 1000).toISOString(),\n      poiTimeframe: poi.tf, poiType: poi.type, mssTime: new Date(mss.epoch * 1000).toISOString(),
+      signalTime: new Date(signalCloseEpoch * 1000).toISOString(),
+      poiTimeframe: poi.tf, poiType: poi.type, mssTime: new Date(mss.epoch * 1000).toISOString(),
       entryTime: new Date(entryBar.epoch * 1000).toISOString(),
       exitTime: new Date(m5[exitIndex].epoch * 1000).toISOString(),
       entry, stopLoss: stop, takeProfit: target, exit,
