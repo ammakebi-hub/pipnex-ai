@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Wifi, WifiOff, Search, RefreshCw, Upload, Radar, ShieldCheck } from "lucide-react";
 import { normalizeDerivMarkets, defaultDerivMarkets } from "./lib/markets.js";
+import { suppressConflictingDirections } from "./lib/signal-selection.js";
 
 // Publishable key only. Never place a Supabase secret/service-role key in browser code.
 const supabase = createClient("https://bqzrpsrnbtryjotzqshh.supabase.co", "sb_publishable_Tl4E7qicTMSbT2tdCcBBdw_0CnM754l");
@@ -600,8 +601,9 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
   ranked.sort((a, b) => b.strengthScore - a.strengthScore);
   // Publish only genuinely strong candidates: one highest-scoring signal per market symbol.
   // Never fill the list with weaker alternatives just to reach the display limit.
+  const conflictSafe = suppressConflictingDirections(ranked);
   const uniqueSymbols = new Set();
-  return ranked.filter(item => {
+  return conflictSafe.filter(item => {
     if (item.strengthScore < 45 || uniqueSymbols.has(item.symbol)) return false;
     uniqueSymbols.add(item.symbol);
     return true;
@@ -1349,26 +1351,10 @@ export default function App() {
             {result.liquidityConfluence && <div className="resultMeta"><b>Liquidity confluence:</b> {result.liquidityConfluence}{result.liquidityTouches ? ` · ${result.liquidityTouches} touches` : ""}</div>}
             {result.invalidation !== undefined && <div className="resultMeta invalidationX"><b>✕ {result.invalidationLabel || "INVALIDATION X"}:</b> {result.invalidation}<small>{result.invalidationReason || "A completed candle crossing this structural level invalidates the setup."}</small></div>}
           </article>)}</div>}
-        {!!results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).length && <div className="analysisLog">
-          <div className="resultHead"><b>MODEL CHECKS · DAILY-BIAS ALIGNED</b><small>{results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).length} checks returned</small></div>
-          <p className="analysisHint">Opposite-direction model candidates are excluded. These are diagnostic checks, not additional trade signals. Only the single final signal above can be acted on.</p>
-          <div className="results">{results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).map((item, index) => <article className="result analysisResult" key={item.symbol + "-" + item.timeframe + "-" + item.modelId + "-" + index}>
-            <div className="resultHead"><b>{item.name || item.symbol} · {TF_LABEL[item.timeframe] || item.timeframeLabel}</b><strong className="wait">{item.status === "WAIT" || item.status === "FEED ERROR" || item.status === "NO RESPONSE" ? item.status : "PATTERN ONLY · WAIT"}</strong></div>
-            <small>{item.model || item.modelId} · {item.direction || "WAIT"}</small>
-            <p>{item.reason || "No additional detail returned."}</p>
-          </article>)}</div>
-        </div>}
         <div className="notice"><ShieldCheck /><span><b>Strict validation:</b> this scanner does not call a pattern VALID. Individual APA/SMC pattern detections are diagnostics only, never entry signals. Every published signal must pass D1 bias, H4 structure, H1 model, M15 refinement, the strongest single H4/H1 POI retest, and a completed same-direction M5 MSS. One strongest signal maximum per market; otherwise WAIT.</span></div>
       </section>
 
-      <section className="panel appDownloadPanel">
-        <div className="head"><div><h2>KYNTRA AI for Android</h2><p>Install the mobile app on your Android phone.</p></div><span className="appVersion">ANDROID APK</span></div>
-        <div className="appDownloadActions">
-          <a className="apkDownload" href="https://github.com/ammakebi-hub/pipnex-ai/releases/download/android-apk/KYNTRA-AI.apk">DOWNLOAD APK <span>↓</span></a>
-          <a className="apkSecondary" href="https://github.com/ammakebi-hub/pipnex-ai/actions/workflows/android-apk.yml">Build status</a>
-        </div>
-        <p className="appDownloadNote">If the APK release is not ready yet, check Build status. Install only the APK published from this KYNTRA AI repository.</p>
-      </section>
+
 
       </>}
 
