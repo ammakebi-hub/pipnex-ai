@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APA_MODULES, apaPivots, apaShift, apaZoneTouched, apaLE, apaFlip, apaModuleSignal } from "../src/lib/apa.js";
+import { APA_MODULES, apaPivots, apaShift, apaZoneTouched, apaLE, apaFlip, apaModuleSignal, aggregateCandles, directionalBias } from "../src/lib/apa.js";
 
 const flat = (n = 50) => Array.from({ length: n }, (_, i) => ({
   epoch: i * 60, open: 100, high: 101, low: 99, close: 100
@@ -52,4 +52,17 @@ test("each module remains independently callable without a shared SMC gate", () 
   for (const module of APA_MODULES) {
     assert.equal(apaModuleSignal(module.id, missing), null, module.id);
   }
+});
+
+
+test("scanner timeframe helpers are exported and usable", () => {
+  const rising = Array.from({ length: 12 }, (_, i) => ({
+    epoch: i * 86400, open: 100 + i, high: 102 + i, low: 99 + i, close: 101 + i
+  }));
+  assert.equal(directionalBias(rising), "BUY");
+  const weekly = aggregateCandles(rising, 10080);
+  assert.ok(weekly.length > 0);
+  assert.ok(weekly.every(candle => Number.isFinite(candle.open) && Number.isFinite(candle.close)));
+  const monthly = aggregateCandles(rising, 43200);
+  assert.ok(monthly.length > 0);
 });
