@@ -202,7 +202,7 @@ function inspectModels(candles, enabledModels) {
 function applyTopDownValidation(results, candleCache) {
   return results.map(item => {
     const entryTimeframe = item.timeframe || (item.timeframeLabel === "M3" ? 3 : item.timeframeLabel === "M5" ? 5 : item.timeframeLabel === "M15" ? 15 : null);
-    if (![15, 5, 3].includes(entryTimeframe)) return item;
+    if (![60, 15, 5].includes(entryTimeframe)) return item;
     const candles = candleCache[item.symbol] || {};
     const d1 = directionalBias(candles[1440]);
     const h4 = directionalBias(candles[240]);
@@ -443,10 +443,12 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     if (targetedOptions.length) candidates.push(targetedOptions[0]);
   }
 
-  const smc = results.filter(item => item.status === "SETUP FOUND" && [15, 5, 3].includes(item.timeframe) && item.topDownAligned);
+  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe === 5 && item.topDownAligned &&
+    results.some(stage => stage.symbol === item.symbol && stage.timeframe === 60 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned) &&
+    results.some(stage => stage.symbol === item.symbol && stage.timeframe === 15 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned));
   const groups = new Map();
   for (const item of smc) {
-    const key = [item.symbol, item.timeframe, item.direction].join("|");
+    const key = [item.symbol, item.direction].join("|");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }
@@ -507,7 +509,7 @@ export default function App() {
   const [showMarketPicker, setShowMarketPicker] = useState(false);
   const [marketList, setMarketList] = useState(MARKETS);
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
-  const [timeframes, setTimeframes] = useState([15, 5, 3]);
+  const [timeframes, setTimeframes] = useState([60, 15, 5]);
   const [apaEnabled, setApaEnabled] = useState(true);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
@@ -938,7 +940,7 @@ export default function App() {
     const requiredApaTimeframes = apaEnabled
       ? [43200, 10080, 1440, 240, 60, 30, 15, 5, 3]
       : [];
-    const requestedTimeframes = [...new Set([1440, 240, 60, ...timeframes, ...requiredApaTimeframes])];
+    const requestedTimeframes = [...new Set([1440, 240, 60, 15, 5, ...requiredApaTimeframes])];
     selected.forEach(symbol => {
       const market = marketList.find(item => item[0] === symbol);
       requestedTimeframes.forEach(timeframe => {
@@ -948,7 +950,7 @@ export default function App() {
         const request = {
           symbol, name: market ? market[1] : symbol, models: [...enabledModels],
           timeframe, sourceTimeframe, aggregatePeriod: synthetic ? timeframe : null,
-          runSmc: !synthetic && [15, 5, 3].includes(timeframe), reqId
+          runSmc: !synthetic && [60, 15, 5].includes(timeframe), reqId
         };
         pendingRef.current[reqId] = request;
         requests.push(request);
@@ -1030,7 +1032,7 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets only when needed. AI scans your selected markets and ranks up to five valid signals.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
+        <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets only when needed. AI follows D1 → H4 → H1 → M15 → M5 and publishes at most one strong signal per pair.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
           <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
@@ -1060,11 +1062,9 @@ export default function App() {
           <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M3 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
         </div>
         <div className="timeframePicker">
-          <span>ENTRY TIMEFRAMES · HTF FILTER ALWAYS ON</span>
-          <div>
-            {[{value:15,label:"M15"},{value:5,label:"M5"},{value:3,label:"M3"}].map(item => <button type="button" key={item.value} className={timeframes.includes(item.value) ? "timeChip active" : "timeChip"} onClick={() => setTimeframes(old => old.includes(item.value) ? old.filter(value => value !== item.value) : [...old, item.value])}>{timeframes.includes(item.value) ? "✓ " : "+ "}{item.label}</button>)}
-          </div>
-          <small>Every scan first checks D1 → H4 → H1 direction. Entry models run only on your selected M15, M5 and/or M3 charts. Signals opposing the higher-timeframe bias are hidden.</small>
+          <span>MULTI-TIMEFRAME EXECUTION · FIXED SEQUENCE</span>
+          <div className="timeChip active">D1 BIAS → H4 STRUCTURE → H1 MODEL → M15 CONFIRM → M5 ENTRY</div>
+          <small>Fixed sequence: D1 sets directional bias → H4 confirms market structure → H1 must produce the selected entry model → M15 must refine and confirm the same direction → M5 provides the final entry trigger. Every stage must agree.</small>
         </div>
         <div className="controls">
           <button className="scan" disabled={busy || !selected.length || !timeframes.length} onClick={scan}>
@@ -1072,7 +1072,7 @@ export default function App() {
           </button>
         </div>
         <div className="resultHead"><b>ONE STRONG SIGNAL PER PAIR · {visibleResults.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
-        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Only the highest-scoring strong setup per selected pair is shown. Each must pass model confirmation, D1/H4/H1 alignment, fresh live-price validation, a strength score of at least 45/100 and at least 1:2.5 risk-to-reward. Weak and duplicate-pair setups are hidden."}</span></div> :
+        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Only one strongest signal per pair is shown. D1 bias, H4 structure, H1 entry model, M15 refinement and M5 entry must all agree. The final signal must also pass independent model confirmation, fresh live-price validation, strength score of at least 45/100 and minimum 1:2.5 risk-to-reward."}</span></div> :
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status.includes("STRONG SIGNAL") || result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
