@@ -47,12 +47,15 @@ export function runWalkForwardBacktest({ histories, detector, modelId, symbol, n
     if (!bias || directionalBias(h4Bars) !== bias) continue;
     if (!validDirection(detector(h1Bars), bias)) continue;
     if (!validDirection(detector(m15Bars), bias)) continue;
-    const entrySignal = detector(m5Bars);
-    if (!validDirection(entrySignal, bias)) continue;
+    const price = Number(m5Bars.at(-1)?.close);
+    const poi = selectBacktestPoi(h4Bars, h1Bars, bias, price);
+    if (!poi) continue;
+    const mss = findPostPoiMss(m5Bars, bias, poi);
+    if (!mss || mss.index !== i) continue;
 
     const entryBar = m5[i + 1];
     const entry = Number(entryBar.open);
-    const stop = Number(entrySignal.invalidation);
+    const stop = Number(mss.invalidation);
     if (!Number.isFinite(entry) || !Number.isFinite(stop)) continue;
     const risk = Math.abs(entry - stop);
     if (!risk || (bias === "BUY" && stop >= entry) || (bias === "SELL" && stop <= entry)) continue;
@@ -75,13 +78,13 @@ export function runWalkForwardBacktest({ histories, detector, modelId, symbol, n
     const pnlR = bias === "BUY" ? (exit - entry) / risk : (entry - exit) / risk;
     trades.push({
       id: trades.length + 1, symbol, name, direction: bias,
-      signalTime: new Date(signalCloseEpoch * 1000).toISOString(),
+      signalTime: new Date(signalCloseEpoch * 1000).toISOString(),\n      poiTimeframe: poi.tf, poiType: poi.type, mssTime: new Date(mss.epoch * 1000).toISOString(),
       entryTime: new Date(entryBar.epoch * 1000).toISOString(),
       exitTime: new Date(m5[exitIndex].epoch * 1000).toISOString(),
       entry, stopLoss: stop, takeProfit: target, exit,
       outcome, pnlR: Number(pnlR.toFixed(2)), modelId
     });
-    lastSignalEpoch = at;
+    lastSignalEpoch = signalCloseEpoch;
     activeUntil = exitIndex;
     i = Math.max(i, exitIndex - 1);
   }
