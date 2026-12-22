@@ -510,7 +510,7 @@ export default function App() {
   const [marketList, setMarketList] = useState(MARKETS);
   const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
   const [timeframes, setTimeframes] = useState([60, 15, 5]);
-  const [apaEnabled, setApaEnabled] = useState(true);
+  const [apaEnabled, setApaEnabled] = useState(false);
   const [results, setResults] = useState([]);
   const [ticks, setTicks] = useState({});
   const [tickTimes, setTickTimes] = useState({});
