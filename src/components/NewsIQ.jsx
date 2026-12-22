@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from "react";
-import { Newspaper, RefreshCw, ExternalLink, AlertTriangle, Search } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Newspaper, RefreshCw, ExternalLink, AlertTriangle, Search, CalendarDays, Clock } from "lucide-react";
 
 const TOPICS = ["Forex", "Gold", "Bitcoin", "US markets", "Deriv synthetic markets"];
 const FEEDS = {
@@ -24,6 +24,35 @@ export default function NewsIQ() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [updated, setUpdated] = useState("");
+  const [events, setEvents] = useState([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [calendarError, setCalendarError] = useState("");
+  const [calendarUpdated, setCalendarUpdated] = useState("");
+  const [impactFilter, setImpactFilter] = useState("High");
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
+
+  const refreshCalendar = useCallback(async () => {
+    setCalendarLoading(true); setCalendarError("");
+    try {
+      const response = await fetch("https://nfs.faireconomy.media/ff_calendar_thisweek.json", { cache: "no-store" });
+      if (!response.ok) throw new Error("Calendar returned HTTP " + response.status);
+      const payload = await response.json();
+      if (!Array.isArray(payload)) throw new Error("Calendar response format was unexpected.");
+      const parsed = payload.map((event, index) => ({
+        id: event.id || event.date + event.title + index,
+        title: event.title || "Economic event", currency: event.country || event.currency || "—",
+        impact: String(event.impact || "Unknown"), date: event.date,
+        forecast: event.forecast || "—", previous: event.previous || "—", actual: event.actual || "—"
+      })).filter(event => event.date && !Number.isNaN(new Date(event.date).getTime()));
+      setEvents(parsed); setCalendarUpdated(new Date().toLocaleString());
+    } catch (err) { setCalendarError((err && err.message) || "Unable to load economic calendar."); }
+    finally { setCalendarLoading(false); }
+  }, []);
+
+  const visibleEvents = useMemo(() => events.filter(event => impactFilter === "All" || event.impact.toLowerCase() === impactFilter.toLowerCase()).sort((a,b) => new Date(a.date)-new Date(b.date)), [events, impactFilter]);
+  const countdown = date => { const ms = new Date(date).getTime() - now; if (ms <= 0) return "Released / in progress"; const mins = Math.floor(ms / 60000); const days = Math.floor(mins / 1440), hours = Math.floor((mins % 1440) / 60), rest = mins % 60; return days ? days + "d " + hours + "h" : hours ? hours + "h " + rest + "m" : rest + "m"; };
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -60,7 +89,18 @@ export default function NewsIQ() {
       <label className="newsSearch">Search headlines<input value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. US CPI, Fed rates, NFP" /></label>
       <button className="scan" type="button" onClick={refresh} disabled={loading}>{loading ? <RefreshCw className="spin" /> : <Search />}{loading ? "LOADING…" : "REFRESH NEWS"}</button>
     </div>
-    <div className="notice"><AlertTriangle /><span><b>Context only:</b> headline wording is not a validated market sentiment score and is not a trade signal. Verify the original source, publication time and economic calendar before trading.</span></div>
+    <div className="newsSectionHead"><div><h3><CalendarDays size={16}/> Economic calendar</h3><p>Scheduled macro releases and impact labels.</p></div><button className="scan" type="button" disabled={calendarLoading} onClick={refreshCalendar}>{calendarLoading ? <RefreshCw className="spin"/> : <RefreshCw/>}{calendarLoading ? "LOADING…" : "REFRESH CALENDAR"}</button></div>
+    <div className="calendarFilters"><label>Impact<select value={impactFilter} onChange={event => setImpactFilter(event.target.value)}><option>High</option><option>Medium</option><option>Low</option><option>All</option></select></label><small>{calendarUpdated ? "Updated " + calendarUpdated : "Load the latest weekly calendar"}</small></div>
+    {calendarError && <div className="notice" role="alert">{calendarError}</div>}
+    {!events.length && !calendarLoading && <div className="empty compactEmpty"><CalendarDays/><b>Economic calendar not loaded</b><span>Refresh to load this week's scheduled events.</span></div>}
+    {!!visibleEvents.length && <div className="calendarList">{visibleEvents.map(event => <article className="result calendarItem" key={event.id}>
+      <div className="newsMeta"><span>{event.currency}</span><span>{new Date(event.date).toLocaleString()}</span></div>
+      <div className="calendarTitle"><b>{event.title}</b><span className={"impactTag " + event.impact.toLowerCase()}>{event.impact.toUpperCase()}</span></div>
+      <div className="calendarValues"><span>Actual <b>{event.actual}</b></span><span>Forecast <b>{event.forecast}</b></span><span>Previous <b>{event.previous}</b></span></div>
+      <div className="calendarCountdown"><Clock size={13}/><b>{countdown(event.date)}</b></div>
+    </article>)}</div>}
+    <p className="analysisHint">Calendar source: Forex Factory weekly public calendar feed. Times are displayed in your device's local timezone. Event times and values may be revised; check the original source before trading.</p>
+    <div className="notice"><AlertTriangle /><span><b>Context only:</b> headlines and event impact labels are not validated market sentiment and are not trade signals. Consider avoiding entries around high-impact releases according to your risk rules.</span></div>
     <div className="resultHead"><b>RECENT HEADLINES · {items.length}</b><small>{updated ? "Updated " + updated : "Refresh to load current headlines"}</small></div>
     {error && <div className="notice" role="alert">{error}</div>}
     {!items.length && !loading && !error && <div className="empty"><Newspaper /><b>News feed not loaded</b><span>Choose a market and refresh to retrieve recent headlines.</span></div>}
