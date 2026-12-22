@@ -199,6 +199,25 @@ function inspectModels(candles, enabledModels) {
   });
 }
 
+function describeDailyPath(candles, direction, livePrice) {
+  if (!Array.isArray(candles) || candles.length < 24 || !Number.isFinite(Number(livePrice))) return { from: "Insufficient daily history", to: "Waiting for daily liquidity map", location: "Unknown" };
+  const bars = candles.slice(-80), pivots = [];
+  for (let i = 2; i < bars.length - 2; i++) {
+    const c = bars[i], left = bars.slice(i - 2, i), right = bars.slice(i + 1, i + 3);
+    if (left.every(x => c.high >= x.high) && right.every(x => c.high >= x.high)) pivots.push({ price: c.high, side: "HIGH" });
+    if (left.every(x => c.low <= x.low) && right.every(x => c.low <= x.low)) pivots.push({ price: c.low, side: "LOW" });
+  }
+  const price = Number(livePrice), highs = pivots.filter(p => p.side === "HIGH"), lows = pivots.filter(p => p.side === "LOW");
+  const origin = direction === "BUY" ? [...lows].reverse().find(p => p.price <= price) : [...highs].reverse().find(p => p.price >= price);
+  const destination = direction === "BUY" ? highs.filter(p => p.price > price).sort((a,b) => a.price-b.price)[0] : lows.filter(p => p.price < price).sort((a,b) => b.price-a.price)[0];
+  const rangeHigh = Math.max(...bars.map(x => x.high)), rangeLow = Math.min(...bars.map(x => x.low)), midpoint = (rangeHigh + rangeLow) / 2;
+  return {
+    from: origin ? `Last daily ${origin.side.toLowerCase()} swing near ${origin.price}` : "Daily origin swing not confirmed",
+    to: destination ? `Next ${direction === "BUY" ? "buy-side" : "sell-side"} liquidity near ${destination.price}` : "No clear untouched daily liquidity pool ahead",
+    location: price > midpoint ? "Premium half of recent daily range" : "Discount half of recent daily range"
+  };
+}
+
 function applyTopDownValidation(results, candleCache) {
   return results.map(item => {
     const entryTimeframe = item.timeframe || (item.timeframeLabel === "M3" ? 3 : item.timeframeLabel === "M5" ? 5 : item.timeframeLabel === "M15" ? 15 : null);
@@ -208,7 +227,8 @@ function applyTopDownValidation(results, candleCache) {
     const h4 = directionalBias(candles[240]);
     const h1 = directionalBias(candles[60]);
     const aligned = Boolean(d1 && h4 && h1 && d1 === h4 && h4 === h1 && d1 === item.direction);
-    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1 && d1 === h4 && h4 === h1 ? d1 : null, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}` };
+    const dailyPath = describeDailyPath(candles[1440], d1 || item.direction, item.price);
+    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1 && d1 === h4 && h4 === h1 ? d1 : null, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath };
   });
 }
 
@@ -1077,6 +1097,7 @@ export default function App() {
             <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status.includes("STRONG SIGNAL") || result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3>{result.entryMode === "CONFIRMED RE-ENTRY" && <div className="resultMeta"><b>CONFIRMED RE-ENTRY</b> · {result.reentryReason}</div>}<p>{result.reason}</p>
+            {result.dailyPath && <div className="resultMeta"><b>Daily path:</b> From {result.dailyPath.from} → To {result.dailyPath.to}. <small>{result.dailyPath.location}</small></div>}
             {result.confirmationModels && <div className="resultMeta"><b>Confirmations:</b> {result.confirmationModels.join(" + ")}</div>}
             {result.strengthScore !== undefined && <div className="resultMeta"><b>Strength score:</b> {result.strengthScore}/100 · {result.strengthLabel}</div>}
             {result.stopLoss !== undefined && <div className="resultMeta"><b>Stop loss:</b> {result.stopLoss}</div>}
