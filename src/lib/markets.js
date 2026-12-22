@@ -7,13 +7,16 @@ export function normalizeDerivMarkets(activeSymbols) {
     if (!item || typeof item !== "object") continue;
     const symbol = item.underlying_symbol || item.symbol;
     if (typeof symbol !== "string" || !symbol.trim()) continue;
-    const name = item.underlying_symbol_name || item.display_name || symbol;
+    const name = item.underlying_symbol_name || item.display_name || item.symbol_name || symbol;
     const market = String(item.market || "").toLowerCase();
-    const isSupported = market.includes("synthetic") ||
-      market.includes("forex") ||
-      (market.includes("commodit") && (/gold/i.test(String(name)) || /XAUUSD/i.test(String(symbol))));
+    const submarket = String(item.submarket || "").toLowerCase();
+    const category = market + " " + submarket;
+    // Include all Deriv commodity instruments, not only gold.
+    const isSupported = category.includes("synthetic") ||
+      category.includes("forex") ||
+      category.includes("commodit");
     if (!isSupported) continue;
-    if (!found.has(symbol)) found.set(symbol, [symbol, String(name), market]);
+    if (!found.has(symbol)) found.set(symbol, [symbol, String(name), category]);
   }
   return [...found.values()].map(([symbol, name]) => [symbol, name]);
 }
