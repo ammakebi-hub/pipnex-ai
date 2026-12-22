@@ -1310,7 +1310,7 @@ export default function App() {
           <label>Entry model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{ENTRY_MODELS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           <label>M5 history<select value={backtestDepth} onChange={e=>setBacktestDepth(e.target.value)}><option value="1000">1,000 candles</option><option value="2000">2,000 candles</option><option value="3000">3,000 candles</option></select></label>
         </div>
-        <div className="notice"><ShieldCheck /><span><b>Test rules:</b> D1 bias → H4 structure → H1 model → M15 confirmation → M5 entry. Entry is the next M5 candle open, stop uses the model invalidation, target is 1:2.5. If stop and target touch in the same candle, the test counts the stop first.</span></div>
+        <div className="notice"><ShieldCheck /><span><b>Test rules:</b> D1 bias → H4 structure → H1 model → M15 confirmation → strongest single H4/H1 POI → POI retest → completed M5 MSS → next M5 open entry. Stop uses the MSS candle invalidation; target is 1:2.5. If stop and target touch in the same candle, the test counts the stop first.</span></div>
         <button className="scan" type="button" disabled={backtestBusy} onClick={runBacktest}>{backtestBusy ? <RefreshCw className="spin"/> : <Search/>}{backtestBusy ? "LOADING HISTORY & TESTING…" : "RUN BACKTEST"}</button>
         {backtestError && <div className="notice" role="alert">{backtestError}</div>}
         {backtestResult && <>
@@ -1327,7 +1327,7 @@ export default function App() {
           <div className="resultHead"><b>TRADE LOG</b><small>{backtestResult.trades.length} records</small></div>
           {backtestResult.trades.length ? <div className="results">{backtestResult.trades.map(trade=><article className="result" key={trade.id}>
             <div className="resultHead"><b>#{trade.id} · {trade.direction}</b><strong className={trade.outcome==="WIN"?"good":trade.outcome==="LOSS"?"bad":"wait"}>{trade.outcome} · {trade.pnlR}R</strong></div>
-            <small>Entry {trade.entry} · SL {trade.stopLoss} · TP {trade.takeProfit} · Exit {trade.exit}</small>
+            <small>{trade.poiTimeframe} {trade.poiType} · M5 MSS {new Date(trade.mssTime).toLocaleTimeString()} · Entry {trade.entry} · SL {trade.stopLoss} · TP {trade.takeProfit} · Exit {trade.exit}</small>
             <p>{new Date(trade.entryTime).toLocaleString()} → {new Date(trade.exitTime).toLocaleString()}</p>
           </article>)}</div> : <div className="empty"><b>No qualifying trades found</b><span>Try another model or a larger history window.</span></div>}
         </>}
