@@ -272,7 +272,9 @@ function detectM5MSS(candles, direction, poi) {
   if (!Array.isArray(candles) || candles.length < 12 || !direction || !poi) {
     return { confirmed: false, reason: "Waiting for a valid M5 history and selected higher-timeframe POI." };
   }
-  const bars = candles.slice(0, -1);
+  // The WebSocket handler already removes Deriv's forming candle. Keep the
+  // latest completed M5 bar here instead of discarding it a second time.
+  const bars = candles;
   if (bars.length < 10) return { confirmed: false, reason: "Waiting for completed M5 candles." };
   const poiEpoch = Number(poi.epoch);
   const firstAfterPoi = Number.isFinite(poiEpoch) ? bars.findIndex(bar => bar.epoch > poiEpoch) : 0;
@@ -304,7 +306,7 @@ function detectM5MSS(candles, direction, poi) {
 }
 
 
-function applyTopDownValidation(results, candleCache) {
+function applyTopDownValidation(results, candleCache, liveQuotes = {}) {
   return results.map(item => {
     const entryTimeframe = item.timeframe || (item.timeframeLabel === "M3" ? 3 : item.timeframeLabel === "M5" ? 5 : item.timeframeLabel === "M15" ? 15 : null);
     if (![60, 15, 5].includes(entryTimeframe)) return item;
@@ -312,8 +314,10 @@ function applyTopDownValidation(results, candleCache) {
     const d1 = directionalBias(candles[1440]);
     const h4 = directionalBias(candles[240]);
     const h1 = directionalBias(candles[60]);
-    const dailyPath = describeDailyPath(candles[1440], d1 || item.direction, item.price);
-    const retracementPOI = d1 && item.direction === d1 ? findRetracementPOI(candleCache, item.symbol, d1, item.price) : { status: "WAIT", reason: "Candidate direction does not match the daily bias." };
+    const livePrice = Number(liveQuotes[item.symbol]);
+    const validationPrice = Number.isFinite(livePrice) ? livePrice : item.price;
+    const dailyPath = describeDailyPath(candles[1440], d1 || item.direction, validationPrice);
+    const retracementPOI = d1 && item.direction === d1 ? findRetracementPOI(candleCache, item.symbol, d1, validationPrice) : { status: "WAIT", reason: "Candidate direction does not match the daily bias." };
     const m5MSS = d1 && item.direction === d1 && retracementPOI.status === "AT POI"
       ? detectM5MSS(candles[5], d1, retracementPOI)
       : { confirmed: false, reason: "Wait until price reaches the selected H4/H1 POI before looking for M5 MSS." };
@@ -1243,7 +1247,7 @@ export default function App() {
 
   // Re-evaluate top-down alignment as soon as the D1/H4/H1 histories arrive.
   // SMC results previously bypassed this step and therefore could never qualify.
-  const validatedResults = applyTopDownValidation(results, candleCacheRef.current);
+  const validatedResults = applyTopDownValidation(results, candleCacheRef.current, ticks);
   const strongResults = selectStrongResults(validatedResults, candleCacheRef.current, ticks, tickTimes);
   const visibleResults = strongResults.map(result => {
     const event = findUpcomingNewsRisk(result.symbol, newsRiskEvents);
