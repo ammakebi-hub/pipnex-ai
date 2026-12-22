@@ -1246,7 +1246,7 @@ export default function App() {
         <div className="timeframePicker">
           <span>MULTI-TIMEFRAME EXECUTION · FIXED SEQUENCE</span>
           <div className="timeChip active">D1 BIAS → H4 STRUCTURE → H1 MODEL → M15 CONFIRM → M5 ENTRY</div>
-          <small>Fixed sequence: D1 sets directional bias → H4 confirms market structure → H1 must produce the selected entry model → M15 must refine and confirm the same direction → M5 provides the final entry trigger. Every stage must agree.</small>
+          <small>Fixed sequence: D1 bias → H4 structure → H1 model → M15 refinement → select the strongest single H4/H1 POI → wait for a completed M5 MSS in the same direction → entry. No M5 MSS, no entry signal.</small>
         </div>
         <div className="controls">
           <button className="scan" disabled={busy || !selected.length || !timeframes.length} onClick={scan}>
