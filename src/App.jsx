@@ -1359,10 +1359,10 @@ export default function App() {
       {page === "NewsIQ" && <NewsIQ />}
 
       {page === "Backtest" && <section className="panel pagePanel">
-        <div className="head"><div><h2>Historical backtesting engine</h2><p>Walk-forward test using Deriv historical candles and your selected entry model. No live orders are placed.</p></div><Search /></div>
+        <div className="head"><div><h2>Historical backtesting engine</h2><p>SMC walk-forward test using Deriv historical candles and the selected SMC entry model. ICT and APA backtests are not integrated yet. No live orders are placed.</p></div><Search /></div>
         <div className="controls backtestControls">
           <label>Market<select value={backtestSymbol} onChange={e=>setBacktestSymbol(e.target.value)}>{marketList.map(item=><option key={item[0]} value={item[0]}>{item[1]} · {item[0]}</option>)}</select></label>
-          <label>Entry model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{SMC_MODELS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          <label>SMC entry model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{SMC_MODELS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           <label>M5 history<select value={backtestDepth} onChange={e=>setBacktestDepth(e.target.value)}><option value="1000">1,000 candles</option><option value="2000">2,000 candles</option><option value="3000">3,000 candles</option></select></label>
         </div>
         <div className="notice"><ShieldCheck /><span><b>Test rules:</b> D1 bias → H4 structure → H1 model → M15 confirmation → strongest single H4/H1 POI → POI retest → completed M5 MSS → next M5 open entry. Stop uses the MSS candle invalidation; target is 1:2.5. If stop and target touch in the same candle, the test counts the stop first.</span></div>
