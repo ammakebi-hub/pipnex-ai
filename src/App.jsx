@@ -815,6 +815,7 @@ export default function App() {
   };
 
   const queueSignalForMt5 = async (signal) => {
+    if (signal.newsRisk || findUpcomingNewsRisk(signal.symbol, newsRiskEvents)) { setTradeActionMessage("MT5 queue blocked: a matching high-impact news event is within the 30-minute risk window."); return; }
     if (!session?.user) { setTradeActionMessage("Your private guest connection is still starting. Wait a moment, then try again."); return; }
     const terminal = mt5Terminals.find(item => item.status === "online");
     if (!terminal) { setTradeActionMessage("Connect an online MT5 terminal first."); return; }
@@ -1414,7 +1415,7 @@ export default function App() {
           <b>{result.name || result.symbol} · {result.direction}</b>
           <p>{result.status} · {result.riskReward || "Risk targets not available"}</p>
           <small>Entry {result.entryPrice} · SL {result.stopLoss} · TP {result.takeProfit}</small>
-          <button className="scan" type="button" disabled={!result.stopLoss || !result.takeProfit} onClick={() => queueSignalForMt5(result)}>QUEUE FOR MT5 APPROVAL</button>
+          <button className="scan" type="button" disabled={result.newsRisk || !result.stopLoss || !result.takeProfit} onClick={() => queueSignalForMt5(result)}>QUEUE FOR MT5 APPROVAL</button>
         </article>) : <div className="empty"><Radar /><b>No strong signal available</b><span>Run a scan on Dashboard. Only validated signals with stop loss and take profit can be queued.</span></div>}
         <div className="resultHead"><b>MT5 COMMANDS</b><small>{mt5Commands.length} recent</small></div>
         {mt5Commands.length ? mt5Commands.map(command => <article className="result" key={command.id}>
