@@ -110,3 +110,7 @@ button:active{transform:scale(.985)}
 .backtestStats small{font:9px 'DM Mono';color:#8195ad}
 .backtestStats b{font:700 18px 'DM Mono';color:#bceaff;overflow-wrap:anywhere}
 @media(max-width:520px){.backtestStats{grid-template-columns:repeat(2,minmax(0,1fr))}.backtestStats b{font-size:16px}}
+
+
+/* Market heatmap */
+.heatmapGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:16px}.heatmapCell{border:1px solid var(--border,#273244);border-radius:14px;padding:14px;min-width:0;background:var(--panel,#111827)}.heatBuy{background:linear-gradient(135deg,rgba(16,185,129,.16),rgba(17,24,39,.92));border-color:rgba(16,185,129,.45)}.heatSell{background:linear-gradient(135deg,rgba(239,68,68,.16),rgba(17,24,39,.92));border-color:rgba(239,68,68,.45)}.heatNeutral{background:rgba(148,163,184,.06)}.heatmapStrength{display:flex;justify-content:space-between;gap:8px;margin:10px 0;font-size:.85rem}.heatmapCell h3{margin:12px 0 6px;font-variant-numeric:tabular-nums}.heatmapCell small{opacity:.75}
