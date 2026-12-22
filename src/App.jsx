@@ -232,11 +232,11 @@ function findRetracementPOI(candleCache, symbol, bias, livePrice) {
     for (let i = Math.max(2, bars.length - 35); i < bars.length - 2; i++) {
       const bar = bars[i], next = bars[i + 1], after = bars[i + 2];
       if (bias === "BUY") {
-        if (bar.close < bar.open && next.close > next.open && after.close > after.open && after.close > bar.high) zones.push({ timeframe: frame.label, type: "Demand order block", low: bar.low, high: bar.high, index: i });
-        if (after.low > bar.high) zones.push({ timeframe: frame.label, type: "Bullish FVG", low: bar.high, high: after.low, index: i + 2 });
+        if (bar.close < bar.open && next.close > next.open && after.close > after.open && after.close > bar.high) zones.push({ timeframe: frame.label, type: "Demand order block", low: bar.low, high: bar.high, index: i, epoch: bar.epoch });
+        if (after.low > bar.high) zones.push({ timeframe: frame.label, type: "Bullish FVG", low: bar.high, high: after.low, index: i + 2, epoch: after.epoch });
       } else {
-        if (bar.close > bar.open && next.close < next.open && after.close < after.open && after.close < bar.low) zones.push({ timeframe: frame.label, type: "Supply order block", low: bar.low, high: bar.high, index: i });
-        if (after.high < bar.low) zones.push({ timeframe: frame.label, type: "Bearish FVG", low: after.high, high: bar.low, index: i + 2 });
+        if (bar.close > bar.open && next.close < next.open && after.close < after.open && after.close < bar.low) zones.push({ timeframe: frame.label, type: "Supply order block", low: bar.low, high: bar.high, index: i, epoch: bar.epoch });
+        if (after.high < bar.low) zones.push({ timeframe: frame.label, type: "Bearish FVG", low: after.high, high: bar.low, index: i + 2, epoch: after.epoch });
       }
     }
   }
