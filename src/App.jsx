@@ -218,6 +218,37 @@ function describeDailyPath(candles, direction, livePrice) {
   };
 }
 
+function findRetracementPOI(candleCache, symbol, bias, livePrice) {
+  const price = Number(livePrice);
+  if (!bias || !Number.isFinite(price)) return { status: "WAIT", reason: "Daily bias or live price is unavailable." };
+  const zones = [];
+  for (const frame of [{ tf: 240, label: "H4" }, { tf: 60, label: "H1" }]) {
+    const bars = candleCache[symbol]?.[frame.tf] || [];
+    if (bars.length < 25) continue;
+    const sample = bars.slice(-45);
+    const avgRange = sample.reduce((sum, bar) => sum + Math.max(0, bar.high - bar.low), 0) / sample.length;
+    const tolerance = Math.max(avgRange * 0.18, Math.abs(price) * 0.0001);
+    for (let i = Math.max(2, bars.length - 35); i < bars.length - 2; i++) {
+      const bar = bars[i], next = bars[i + 1], after = bars[i + 2];
+      if (bias === "BUY") {
+        if (bar.close < bar.open && next.close > next.open && after.close > after.open && after.close > bar.high) zones.push({ timeframe: frame.label, type: "Demand order block", low: bar.low, high: bar.high, index: i });
+        if (after.low > bar.high) zones.push({ timeframe: frame.label, type: "Bullish FVG", low: bar.high, high: after.low, index: i + 2 });
+      } else {
+        if (bar.close > bar.open && next.close < next.open && after.close < after.open && after.close < bar.low) zones.push({ timeframe: frame.label, type: "Supply order block", low: bar.low, high: bar.high, index: i });
+        if (after.high < bar.low) zones.push({ timeframe: frame.label, type: "Bearish FVG", low: after.high, high: bar.low, index: i + 2 });
+      }
+    }
+  }
+  const valid = zones.map(zone => ({ ...zone, distance: price < zone.low ? zone.low - price : price > zone.high ? price - zone.high : 0 }))
+    .filter(zone => zone.distance <= Math.max(Math.abs(price) * 0.002, 0.0000001))
+    .sort((a,b) => a.distance - b.distance || b.index - a.index);
+  const poi = valid[0];
+  if (!poi) return { status: "WAIT", reason: "No nearby H4/H1 order block or fair value gap has been confirmed as a pullback point of interest." };
+  const avg = (poi.low + poi.high) / 2;
+  const near = Math.abs(price - avg) <= Math.max(Math.abs(price) * 0.0003, (poi.high - poi.low) * 0.75);
+  return { status: near ? "AT POI" : "WAITING FOR POI", timeframe: poi.timeframe, type: poi.type, low: poi.low, high: poi.high, reason: near ? "Price has reached the higher-timeframe POI. Wait for M15 refinement and M5 entry confirmation." : "Price is approaching the higher-timeframe POI. Wait; do not enter early." };
+}
+
 function applyTopDownValidation(results, candleCache) {
   return results.map(item => {
     const entryTimeframe = item.timeframe || (item.timeframeLabel === "M3" ? 3 : item.timeframeLabel === "M5" ? 5 : item.timeframeLabel === "M15" ? 15 : null);
@@ -228,7 +259,8 @@ function applyTopDownValidation(results, candleCache) {
     const h1 = directionalBias(candles[60]);
     const aligned = Boolean(d1 && h4 && h1 && d1 === h4 && h4 === h1 && d1 === item.direction);
     const dailyPath = describeDailyPath(candles[1440], d1 || item.direction, item.price);
-    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1 && d1 === h4 && h4 === h1 ? d1 : null, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath };
+    const retracementPOI = d1 && item.direction === d1 ? findRetracementPOI(candleCache, item.symbol, d1, item.price) : { status: "WAIT", reason: "Candidate direction does not match the daily bias." };
+    return { ...item, timeframe: entryTimeframe, topDownAligned: aligned, topDownBias: d1 && d1 === h4 && h4 === h1 ? d1 : null, topDownSummary: `D1 ${d1 || "NEUTRAL"} → H4 ${h4 || "NEUTRAL"} → H1 ${h1 || "NEUTRAL"}`, dailyPath, retracementPOI };
   });
 }
 
@@ -463,7 +495,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     if (targetedOptions.length) candidates.push(targetedOptions[0]);
   }
 
-  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe === 5 && item.topDownAligned &&
+  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe === 5 && item.topDownAligned && item.retracementPOI?.status === "AT POI" &&
     results.some(stage => stage.symbol === item.symbol && stage.timeframe === 60 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned) &&
     results.some(stage => stage.symbol === item.symbol && stage.timeframe === 15 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned));
   const groups = new Map();
@@ -1098,6 +1130,7 @@ export default function App() {
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3>{result.entryMode === "CONFIRMED RE-ENTRY" && <div className="resultMeta"><b>CONFIRMED RE-ENTRY</b> · {result.reentryReason}</div>}<p>{result.reason}</p>
             {result.dailyPath && <div className="resultMeta"><b>Daily path:</b> From {result.dailyPath.from} → To {result.dailyPath.to}. <small>{result.dailyPath.location}</small></div>}
+            {result.retracementPOI && <div className="resultMeta"><b>Retracement POI:</b> {result.retracementPOI.timeframe || "H4/H1"} · {result.retracementPOI.type || "Awaiting zone"} · {result.retracementPOI.status}. {result.retracementPOI.reason}</div>}
             {result.confirmationModels && <div className="resultMeta"><b>Confirmations:</b> {result.confirmationModels.join(" + ")}</div>}
             {result.strengthScore !== undefined && <div className="resultMeta"><b>Strength score:</b> {result.strengthScore}/100 · {result.strengthLabel}</div>}
             {result.stopLoss !== undefined && <div className="resultMeta"><b>Stop loss:</b> {result.stopLoss}</div>}
