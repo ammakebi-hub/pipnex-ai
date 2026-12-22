@@ -476,10 +476,11 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     return { ...item, strengthScore: Math.round(score), strengthLabel: score >= 65 ? "VERY STRONG" : score >= 45 ? "STRONG" : "QUALIFIED" };
   });
   ranked.sort((a, b) => b.strengthScore - a.strengthScore);
-  // Publish at most one signal per symbol, ranked strongest first, with a hard cap of five.
+  // Publish only genuinely strong candidates: one highest-scoring signal per market symbol.
+  // Never fill the list with weaker alternatives just to reach the display limit.
   const uniqueSymbols = new Set();
   return ranked.filter(item => {
-    if (uniqueSymbols.has(item.symbol)) return false;
+    if (item.strengthScore < 45 || uniqueSymbols.has(item.symbol)) return false;
     uniqueSymbols.add(item.symbol);
     return true;
   }).slice(0, 5);
@@ -1070,10 +1071,10 @@ export default function App() {
             {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "AI SCANNING…" : "AI SCAN"}
           </button>
         </div>
-        <div className="resultHead"><b>TOP SIGNALS · {visibleResults.length}/5</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
-        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Up to five different symbols are shown. Each must pass independent model confirmation, D1/H4/H1 alignment, fresh live-price validation and at least 1:2.5 risk-to-reward. Weak or duplicate-symbol setups are hidden."}</span></div> :
+        <div className="resultHead"><b>ONE STRONG SIGNAL PER PAIR · {visibleResults.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
+        {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Only the highest-scoring strong setup per selected pair is shown. Each must pass model confirmation, D1/H4/H1 alignment, fresh live-price validation, a strength score of at least 45/100 and at least 1:2.5 risk-to-reward. Weak and duplicate-pair setups are hidden."}</span></div> :
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
-            <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status === "STRONG SIGNAL" || result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
+            <div className="resultHead"><b>{result.name || result.symbol}</b><strong className={result.status.includes("STRONG SIGNAL") || result.status === "STRONG CANDIDATE" || result.status === "SETUP FOUND" ? "good" : "wait"}>{result.status}</strong></div>
             <small>{result.symbol} · {result.topDownSummary || "Higher-timeframe alignment pending"} · {result.timeframeLabel || "—"} · {result.model || "Market feed"}</small>
             <h3>{result.direction} · Entry {result.entryPrice ?? result.price ?? "—"}</h3>{result.entryMode === "CONFIRMED RE-ENTRY" && <div className="resultMeta"><b>CONFIRMED RE-ENTRY</b> · {result.reentryReason}</div>}<p>{result.reason}</p>
             {result.confirmationModels && <div className="resultMeta"><b>Confirmations:</b> {result.confirmationModels.join(" + ")}</div>}
