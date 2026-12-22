@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 
 const MODELS = [
   ["smc", "Smart Money Concepts (SMC)"],
