@@ -35,11 +35,13 @@ export function runWalkForwardBacktest({ histories, detector, modelId, symbol, n
   for (let i = 60; i < m5.length - 2; i++) {
     const signalBar = m5[i];
     if (i <= activeUntil || signalBar.epoch <= lastSignalEpoch) continue;
-    const at = signalBar.epoch;
-    const d1Bars = completedAt(d1, at, 86400);
-    const h4Bars = completedAt(h4, at, 14400);
-    const h1Bars = completedAt(h1, at, 3600);
-    const m15Bars = completedAt(m15, at, 900);
+    // Evaluate only after this M5 candle has closed. Its OHLC values are
+    // not available at its opening timestamp; using them earlier creates look-ahead bias.
+    const signalCloseEpoch = signalBar.epoch + 300;
+    const d1Bars = completedAt(d1, signalCloseEpoch, 86400);
+    const h4Bars = completedAt(h4, signalCloseEpoch, 14400);
+    const h1Bars = completedAt(h1, signalCloseEpoch, 3600);
+    const m15Bars = completedAt(m15, signalCloseEpoch, 900);
     const m5Bars = m5.slice(0, i + 1);
     const bias = directionalBias(d1Bars);
     if (!bias || directionalBias(h4Bars) !== bias) continue;
@@ -73,7 +75,7 @@ export function runWalkForwardBacktest({ histories, detector, modelId, symbol, n
     const pnlR = bias === "BUY" ? (exit - entry) / risk : (entry - exit) / risk;
     trades.push({
       id: trades.length + 1, symbol, name, direction: bias,
-      signalTime: new Date(at * 1000).toISOString(),
+      signalTime: new Date(signalCloseEpoch * 1000).toISOString(),
       entryTime: new Date(entryBar.epoch * 1000).toISOString(),
       exitTime: new Date(m5[exitIndex].epoch * 1000).toISOString(),
       entry, stopLoss: stop, takeProfit: target, exit,
