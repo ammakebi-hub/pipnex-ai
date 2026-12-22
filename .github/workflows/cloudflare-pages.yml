@@ -1,4 +1,4 @@
-name: Deploy Pipnex AI to Cloudflare Pages
+name: Deploy KYNTRA AI to Cloudflare Pages
 
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=pipnex-ai --branch=main
+          command: pages deploy dist --project-name=kyntra-ai --branch=main
 
       - name: Explain missing Cloudflare credentials
         if: ${{ env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == '' }}
