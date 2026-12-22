@@ -76,7 +76,7 @@ function findPostPoiMss(m5Bars, direction, poi) {
   return null;
 }
 
-export function runWalkForwardBacktest({ histories, detector, modelId, symbol, name, rewardRisk = 2.5 }) {
+export function runWalkForwardBacktest({ histories, detector, signalEvaluator, modelId, strategyMode = "SMC", symbol, name, rewardRisk = 2.5 }) {
   const d1 = histories[1440] || [], h4 = histories[240] || [], h1 = histories[60] || [];
   const m15 = histories[15] || [], m5 = histories[5] || [];
   const minimums = [[1440,d1,30],[240,h4,35],[60,h1,40],[15,m15,40],[5,m5,60]];
@@ -99,9 +99,11 @@ export function runWalkForwardBacktest({ histories, detector, modelId, symbol, n
     const m5Bars = m5.slice(0, i + 1);
     const bias = directionalBias(d1Bars);
     if (!bias || directionalBias(h4Bars) !== bias) continue;
-    if (!validDirection(detector(h1Bars), bias)) continue;
-    if (!validDirection(detector(m15Bars), bias)) continue;
     const price = Number(m5Bars.at(-1)?.close);
+    const strategyConfirmed = signalEvaluator
+      ? signalEvaluator({ d1Bars, h4Bars, h1Bars, m15Bars, m5Bars, bias, price, signalCloseEpoch })
+      : validDirection(detector?.(h1Bars), bias) && validDirection(detector?.(m15Bars), bias);
+    if (!strategyConfirmed) continue;
     const poi = selectBacktestPoi(h4Bars, h1Bars, bias, price);
     if (!poi) continue;
     const mss = findPostPoiMss(m5Bars, bias, poi);
@@ -155,7 +157,7 @@ export function runWalkForwardBacktest({ histories, detector, modelId, symbol, n
     maxDrawdown = Math.max(maxDrawdown, peak - equity);
   }
   return {
-    symbol, name, modelId, rewardRisk,
+    symbol, name, modelId, strategyMode, rewardRisk,
     candles: m5.length,
     periodStart: new Date(m5[0].epoch * 1000).toISOString(),
     periodEnd: new Date(m5.at(-1).epoch * 1000).toISOString(),
