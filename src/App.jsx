@@ -20,18 +20,10 @@ const ENDPOINTS = [
   "wss://api.derivws.com/trading/v1/options/ws/public"
 ];
 
-const ENTRY_MODELS = [
-  { id: "sweep", label: "Liquidity sweep" },
-  { id: "trendline", label: "Trendline liquidity" },
-  { id: "structure", label: "BOS / MSS" },
-  { id: "fvg", label: "Fair value gap" },
-  { id: "orderblock", label: "Order block" },
-  { id: "retest", label: "Break & retest" },
-  { id: "sweep_mss_fvg", label: "Sweep + MSS + FVG" },
-  { id: "sweep_bpr", label: "Sweep + BPR" },
-  { id: "smt_mss_ifvg", label: "SMT + MSS + IFVG" },
-  { id: "smt_mss_bb", label: "SMT + MSS + Breaker Block" },
-  { id: "sweep_mss_bb_fvg", label: "Sweep + MSS + BB + FVG" },
+const SMC_MODELS = [
+  { id: "sweep_mss_fvg", label: "Liquidity Sweep + MSS + FVG" },
+  { id: "sweep_bpr", label: "Liquidity Sweep + BPR" },
+  { id: "sweep_mss_bb_fvg", label: "Sweep + MSS + Breaker Block + FVG" },
   { id: "qml", label: "QML reversal" }
 ];
 const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", reason });
@@ -39,6 +31,7 @@ const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", rea
 const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 30: "M30", 15: "M15", 5: "M5", 3: "M3" };
 import { APA_MODULES, apaModuleSignal, aggregateCandles, directionalBias } from "./lib/apa.js";
 import { advancedSmcSignal } from "./lib/advanced-smc.js";
+import { ictSignal } from "./lib/ict.js";
 import { runWalkForwardBacktest } from "./lib/backtest.js";
 import StrategyBuilder from "./components/StrategyBuilder.jsx";
 import PositionSizeCalculator from "./components/PositionSizeCalculator.jsx";
@@ -199,7 +192,7 @@ function detectRetest(c) {
 const MODEL_DETECTORS = { sweep: detectLiquiditySweep, trendline: detectTrendlineLiquidity, structure: detectStructure, fvg: detectFVG, orderblock: detectOrderBlock, retest: detectRetest, sweep_mss_fvg: c => advancedSmcSignal("sweep_mss_fvg", c), sweep_bpr: c => advancedSmcSignal("sweep_bpr", c), smt_mss_ifvg: c => advancedSmcSignal("smt_mss_ifvg", c), smt_mss_bb: c => advancedSmcSignal("smt_mss_bb", c), sweep_mss_bb_fvg: c => advancedSmcSignal("sweep_mss_bb_fvg", c), qml: c => advancedSmcSignal("qml", c) };
 function inspectModels(candles, enabledModels) {
   return enabledModels.map(id => {
-    const definition = ENTRY_MODELS.find(item => item.id === id);
+    const definition = SMC_MODELS.find(item => item.id === id);
     const detector = MODEL_DETECTORS[id];
     const result = detector ? detector(candles) : WAIT(definition?.label || id, "Detector unavailable.");
     return { ...result, modelId: id };
@@ -646,9 +639,12 @@ export default function App() {
   const [selected, setSelected] = useState(MARKETS.slice(0, 3).map(([symbol]) => symbol));
   const [showMarketPicker, setShowMarketPicker] = useState(false);
   const [marketList, setMarketList] = useState(MARKETS);
-  const [enabledModels, setEnabledModels] = useState(ENTRY_MODELS.map(model => model.id));
+  const [strategyMode, setStrategyMode] = useState("SMC");
+  const [enabledModels] = useState(SMC_MODELS.map(model => model.id));
   const [timeframes, setTimeframes] = useState([60, 15, 5]);
   const [apaEnabled, setApaEnabled] = useState(false);
+  const strategyModeRef = useRef(strategyMode);
+  strategyModeRef.current = strategyMode;
   const [results, setResults] = useState([]);
   const [newsRiskEvents, setNewsRiskEvents] = useState([]);
   const [newsRiskUpdated, setNewsRiskUpdated] = useState("");
@@ -944,7 +940,7 @@ export default function App() {
               { ...pending, timeframeLabel: ({1440:"D1",240:"H4",60:"H1",30:"M30",15:"M15",5:"M5",3:"M3"}[pending.timeframe] || "—"), status: "FEED ERROR", direction: "WAIT", model: "Deriv data request", reason: data.error.message || "Deriv rejected the market-data request." }
             ]);
             const symbolStillPending = Object.values(pendingRef.current).some(item => item.symbol === pending.symbol);
-            if (!symbolStillPending && apaEnabledRef.current) {
+            if (!symbolStillPending && strategyModeRef.current === "APA") {
               const apaResults = evaluateApaCycles(candleCacheRef.current[pending.symbol] || {}, pending.symbol, pending.name);
               if (apaResults.length) setResults(old => applyTopDownValidation([...old, ...apaResults], candleCacheRef.current));
             }
@@ -1008,7 +1004,7 @@ export default function App() {
           const normalized = pending.aggregatePeriod ? aggregateCandles(parsed, pending.aggregatePeriod) : parsed;
           if (!candleCacheRef.current[pending.symbol]) candleCacheRef.current[pending.symbol] = {};
           candleCacheRef.current[pending.symbol][pending.timeframe] = normalized;
-          const analyses = pending.runSmc ? inspectModels(normalized, pending.models) : [];
+          const analyses = pending.runSmc ? inspectModels(normalized, pending.models) : pending.runIct ? [ictSignal(normalized)] : [];
           setResults(old => applyTopDownValidation([
             ...old.filter(item => !(item.symbol === pending.symbol && item.timeframe === pending.timeframe)),
             ...analyses.map(analysis => ({ ...pending, ...analysis, timeframe: pending.timeframe, timeframeLabel: TF_LABEL[pending.timeframe] || "—", price: normalized.at(-1)?.close }))
@@ -1168,7 +1164,7 @@ export default function App() {
       setResults([{ symbol: "Timeframes", name: "Timeframe selection", status: "WAIT", direction: "WAIT", reason: "Select one or more analysis timeframes before scanning." }]);
       return;
     }
-    if (!enabledModels.length) {
+    if (strategyMode === "SMC" && !enabledModels.length) {
       setResults([{ symbol: "Models", name: "Entry model selection", status: "WAIT", direction: "WAIT", reason: "Enable at least one entry model before scanning." }]);
       return;
     }
@@ -1187,7 +1183,7 @@ export default function App() {
     setStamp(new Date().toLocaleTimeString());
 
     const requests = [];
-    const requiredApaTimeframes = apaEnabled
+    const requiredApaTimeframes = strategyMode === "APA"
       ? [43200, 10080, 1440, 240, 60, 30, 15, 5, 3]
       : [];
     const requestedTimeframes = [...new Set([1440, 240, 60, 15, 5, ...requiredApaTimeframes])];
@@ -1200,7 +1196,8 @@ export default function App() {
         const request = {
           symbol, name: market ? market[1] : symbol, models: [...enabledModels],
           timeframe, sourceTimeframe, aggregatePeriod: synthetic ? timeframe : null,
-          runSmc: !synthetic && [60, 15, 5].includes(timeframe), reqId
+          runSmc: strategyMode === "SMC" && !synthetic && [60, 15, 5].includes(timeframe),
+          runIct: strategyMode === "ICT" && !synthetic && [60, 15, 5].includes(timeframe), reqId
         };
         pendingRef.current[reqId] = request;
         requests.push(request);
@@ -1295,9 +1292,9 @@ export default function App() {
         <div className="head"><div><h2>Live opportunity scanner</h2><p>Select markets only when needed. AI follows D1 → H4 → H1 → M15 → M5 and publishes at most one strong signal per pair.</p></div><span className="feed">● DERIV PUBLIC DATA</span></div>
         {apiWarning && <div className="notice" role="status"><WifiOff /><span><b>Deriv request warning:</b> {apiWarning} Live tick streaming is active; candle history may need attention.</span></div>}
         <div className="modelPicker">
-          <div className="pickerTitle"><b>INDEPENDENT ENTRY MODELS</b><small>{enabledModels.length} of {ENTRY_MODELS.length} enabled</small></div>
-          <div className="modelOptions">{ENTRY_MODELS.map(model => <button type="button" key={model.id} className={enabledModels.includes(model.id) ? "modelChip active" : "modelChip"} onClick={() => setEnabledModels(old => old.includes(model.id) ? old.filter(id => id !== model.id) : [...old, model.id])}>{enabledModels.includes(model.id) ? "✓ " : "+ "}{model.label}</button>)}</div>
-          <p>Each model runs separately. Enable or disable any model without changing the others.</p>
+          <div className="pickerTitle"><b>STRATEGY MODE</b><small>One active strategy</small></div>
+          <div className="modelOptions">{["SMC","ICT","APA"].map(mode => <button type="button" key={mode} className={strategyMode===mode ? "modelChip active" : "modelChip"} aria-pressed={strategyMode===mode} onClick={() => {setStrategyMode(mode);setResults([]);}}>{strategyMode===mode ? "✓ " : ""}{mode}</button>)}</div>
+          <p>Only the selected strategy runs. SMC, ICT and APA are kept separate.</p>
         </div>
         <div className="marketSelectBar">
           <button type="button" className="marketSelectButton" aria-expanded={showMarketPicker} onClick={() => setShowMarketPicker(value => !value)}>
@@ -1317,9 +1314,9 @@ export default function App() {
         </div>
         <div className="feedMeta"><span><i className={connected ? "pulseDot" : "pulseDot muted"} /> {connected ? "Streaming live quotes" : "Waiting for feed"}</span><span>{lastTickAt ? "Last tick " + lastTickAt : "No tick received yet"}</span></div>
         <div className="timeframePicker">
-          <span>APA TOP-DOWN CYCLES</span>
-          <div><button type="button" className={apaEnabled ? "timeChip active" : "timeChip"} onClick={() => setApaEnabled(value => !value)}>{apaEnabled ? "✓ APA CYCLES ON" : "+ APA CYCLES OFF"}</button></div>
-          <small>Weekly: W1 → H4 → M30 → M5 → M3 (FTA: D1/H1). Monthly: MN1 → D1 → H1 → M15 → M3 (FTA: W1/H4). Weekly and monthly candles are built from daily candles.</small>
+          <span>SELECTED STRATEGY</span>
+          <div className="timeChip active">{strategyMode} ONLY</div>
+          <small>{strategyMode==="APA" ? "APA weekly and monthly cycles are evaluated independently." : strategyMode==="ICT" ? "ICT liquidity raid → displacement MSS → FVG and OTE retracement." : "SMC liquidity and structure models are evaluated independently."}</small>
         </div>
         <div className="timeframePicker">
           <span>MULTI-TIMEFRAME EXECUTION · FIXED SEQUENCE</span>
@@ -1368,7 +1365,7 @@ export default function App() {
         <div className="head"><div><h2>Historical backtesting engine</h2><p>Walk-forward test using Deriv historical candles and your selected entry model. No live orders are placed.</p></div><Search /></div>
         <div className="controls backtestControls">
           <label>Market<select value={backtestSymbol} onChange={e=>setBacktestSymbol(e.target.value)}>{marketList.map(item=><option key={item[0]} value={item[0]}>{item[1]} · {item[0]}</option>)}</select></label>
-          <label>Entry model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{ENTRY_MODELS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          <label>Entry model<select value={backtestModel} onChange={e=>setBacktestModel(e.target.value)}>{SMC_MODELS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           <label>M5 history<select value={backtestDepth} onChange={e=>setBacktestDepth(e.target.value)}><option value="1000">1,000 candles</option><option value="2000">2,000 candles</option><option value="3000">3,000 candles</option></select></label>
         </div>
         <div className="notice"><ShieldCheck /><span><b>Test rules:</b> D1 bias → H4 structure → H1 model → M15 confirmation → strongest single H4/H1 POI → POI retest → completed M5 MSS → next M5 open entry. Stop uses the MSS candle invalidation; target is 1:2.5. If stop and target touch in the same candle, the test counts the stop first.</span></div>
@@ -1384,7 +1381,7 @@ export default function App() {
             <div><small>Max drawdown</small><b>{backtestResult.maxDrawdownR}R</b></div>
             <div><small>Wins / losses</small><b>{backtestResult.wins} / {backtestResult.losses}</b></div>
           </div>
-          <p className="analysisHint">Model: {ENTRY_MODELS.find(item=>item.id===backtestResult.modelId)?.label || backtestResult.modelId} · Period: {new Date(backtestResult.periodStart).toLocaleDateString()} – {new Date(backtestResult.periodEnd).toLocaleDateString()} · Fixed 1:{backtestResult.rewardRisk} target. Open trades: {backtestResult.openTrades}. Historical results do not predict future performance.</p>
+          <p className="analysisHint">Model: {SMC_MODELS.find(item=>item.id===backtestResult.modelId)?.label || backtestResult.modelId} · Period: {new Date(backtestResult.periodStart).toLocaleDateString()} – {new Date(backtestResult.periodEnd).toLocaleDateString()} · Fixed 1:{backtestResult.rewardRisk} target. Open trades: {backtestResult.openTrades}. Historical results do not predict future performance.</p>
           <div className="resultHead"><b>TRADE LOG</b><small>{backtestResult.trades.length} records</small></div>
           {backtestResult.trades.length ? <div className="results">{backtestResult.trades.map(trade=><article className="result" key={trade.id}>
             <div className="resultHead"><b>#{trade.id} · {trade.direction}</b><strong className={trade.outcome==="WIN"?"good":trade.outcome==="LOSS"?"bad":"wait"}>{trade.outcome} · {trade.pnlR}R</strong></div>
@@ -1455,10 +1452,10 @@ export default function App() {
       {page === "Settings" && <section className="panel pagePanel">
         <div className="head"><div><h2>Settings</h2><p>Current scanner configuration.</p></div><RefreshCw /></div>
         <div className="resultMeta"><b>Markets selected:</b> {selected.length} / {MARKETS.length}</div>
-        <div className="resultMeta"><b>Entry models:</b> {enabledModels.map(id => ENTRY_MODELS.find(model => model.id === id)?.label || id).join(", ") || "None"}</div>
+        <div className="resultMeta"><b>Selected strategy:</b> {strategyMode}</div>
         <div className="resultMeta"><b>Entry timeframes:</b> {timeframes.map(tf => TF_LABEL[tf]).join(", ") || "None"}</div>
-        <div className="resultMeta"><b>APA cycles:</b> {apaEnabled ? "Enabled" : "Disabled"}</div>
-        <p>Change markets, entry models, APA cycles and timeframes from the Dashboard scanner controls.</p>
+        <div className="resultMeta"><b>Selected strategy:</b> {strategyMode}</div>
+        <p>Change the active strategy from the Dashboard scanner controls. Only SMC, ICT or APA runs at a time.</p>
         <button type="button" className="scan" onClick={() => setPage("Dashboard")}>OPEN DASHBOARD SETTINGS</button>
       </section>}
       <footer>KYNTRA AI · PUBLIC SCANNER <span>Private guest identity · own MT5 terminal · explicit trade approval</span></footer>
