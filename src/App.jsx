@@ -600,6 +600,22 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
   }).slice(0, 5);
 }
 
+function findUpcomingNewsRisk(symbol, events, now = Date.now()) {
+  const code = String(symbol || "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (!code || /^(R_?\d+|1HZ\d+V)$/i.test(symbol || "")) return null;
+  const currencies = ["USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD","CNY"];
+  const matches = currencies.filter(currency => code.includes(currency));
+  if (!matches.length) return null;
+  const windowMs = 30 * 60 * 1000;
+  return (events || []).find(event => {
+    if (String(event.impact || "").toLowerCase() !== "high") return false;
+    const currency = String(event.currency || "").toUpperCase();
+    if (!matches.includes(currency)) return false;
+    const eventTime = new Date(event.date).getTime();
+    return Number.isFinite(eventTime) && Math.abs(eventTime - now) <= windowMs;
+  }) || null;
+}
+
 export default function App() {
   const [page, setPage] = useState("Dashboard");
   const [session, setSession] = useState(null);
@@ -624,6 +640,8 @@ export default function App() {
   const [timeframes, setTimeframes] = useState([60, 15, 5]);
   const [apaEnabled, setApaEnabled] = useState(false);
   const [results, setResults] = useState([]);
+  const [newsRiskEvents, setNewsRiskEvents] = useState([]);
+  const [newsRiskUpdated, setNewsRiskUpdated] = useState("");
   const [ticks, setTicks] = useState({});
   const [tickTimes, setTickTimes] = useState({});
   const [busy, setBusy] = useState(false);
@@ -652,6 +670,32 @@ export default function App() {
   const tickSubscriptionsRef = useRef(new Set());
   const apaEnabledRef = useRef(apaEnabled);
   apaEnabledRef.current = apaEnabled;
+
+  useEffect(() => {
+    let active = true;
+    const loadNewsRisk = async () => {
+      try {
+        const response = await fetch("https://nfs.faireconomy.media/ff_calendar_thisweek.json", { cache: "no-store" });
+        if (!response.ok) throw new Error("Calendar unavailable");
+        const payload = await response.json();
+        if (!Array.isArray(payload)) throw new Error("Unexpected calendar data");
+        if (active) {
+          setNewsRiskEvents(payload.map(event => ({
+            title: event.title || "High-impact event",
+            currency: String(event.country || event.currency || "").toUpperCase(),
+            impact: event.impact || "Unknown",
+            date: event.date
+          })));
+          setNewsRiskUpdated(new Date().toLocaleTimeString());
+        }
+      } catch {
+        if (active) { setNewsRiskEvents([]); setNewsRiskUpdated("Unavailable"); }
+      }
+    };
+    loadNewsRisk();
+    const timer = setInterval(loadNewsRisk, 15 * 60 * 1000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -1199,7 +1243,17 @@ export default function App() {
   // Re-evaluate top-down alignment as soon as the D1/H4/H1 histories arrive.
   // SMC results previously bypassed this step and therefore could never qualify.
   const validatedResults = applyTopDownValidation(results, candleCacheRef.current);
-  const visibleResults = selectStrongResults(validatedResults, candleCacheRef.current, ticks, tickTimes);
+  const strongResults = selectStrongResults(validatedResults, candleCacheRef.current, ticks, tickTimes);
+  const visibleResults = strongResults.map(result => {
+    const event = findUpcomingNewsRisk(result.symbol, newsRiskEvents);
+    return event ? {
+      ...result,
+      status: "NEWS RISK · WAIT",
+      direction: "WAIT",
+      reason: `High-impact ${event.currency} event “${event.title}” is within 30 minutes. The setup is held for event risk; reassess after release.`,
+      newsRisk: true
+    } : result;
+  });
 
   const upload = event => setPics(Array.from(event.target.files || []).slice(0, 2).map(file => ({
     name: file.name, url: URL.createObjectURL(file)
@@ -1266,6 +1320,7 @@ export default function App() {
             {busy ? <RefreshCw className="spin" /> : <Search />}{busy ? "AI SCANNING…" : "AI SCAN"}
           </button>
         </div>
+        <div className="notice"><ShieldCheck /><span><b>News event guard:</b> high-impact scheduled releases within 30 minutes place matching FX and USD-linked markets on NEWS RISK · WAIT. Synthetic indices are not currency-matched. Calendar status: {newsRiskUpdated || "Loading"}.</span></div>
         <div className="resultHead"><b>ONE STRONG SIGNAL PER PAIR · {visibleResults.length}</b><small>{stamp ? "Last scan " + stamp : "Not scanned yet"}</small></div>
         {!visibleResults.length ? <div className="empty"><Radar /><b>{busy ? "Scanning selected markets…" : scanIncomplete ? "SCAN INCOMPLETE" : "NO STRONG SETUP FOUND"}</b><span>{busy ? "Waiting for the required candle histories and confirmations." : scanIncomplete ? "Some candle-history requests failed or timed out. Results shown may be partial; reconnect and scan again." : "Only one strongest signal per pair is shown. D1 bias, H4 structure, H1 entry model, M15 refinement and M5 entry must all agree. The final signal must also pass independent model confirmation, fresh live-price validation, strength score of at least 45/100 and minimum 1:2.5 risk-to-reward."}</span></div> :
           <div className="results">{visibleResults.map((result, index) => <article className="result" key={result.symbol + "-" + result.timeframe + "-" + (result.cycle || "smc") + "-" + (result.modelId || index)}>
