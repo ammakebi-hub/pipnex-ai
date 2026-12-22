@@ -30,7 +30,7 @@ const ENTRY_MODELS = [
 const WAIT = (model, reason) => ({ model, status: "WAIT", direction: "WAIT", reason });
 
 const TF_LABEL = { 43200: "MN1", 10080: "W1", 1440: "D1", 240: "H4", 60: "H1", 30: "M30", 15: "M15", 5: "M5", 3: "M3" };
-import { APA_MODULES, apaModuleSignal } from "./lib/apa.js";
+import { APA_MODULES, apaModuleSignal, aggregateCandles, directionalBias } from "./lib/apa.js";
 
 function evaluateApaCycles(candleMap,symbol,name){
   const out=[], cycles=[
