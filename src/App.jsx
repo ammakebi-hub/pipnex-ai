@@ -470,7 +470,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
   // APA modules remain independent. Try every qualifying candidate because the
   // first model in a group may have stale/invalid risk geometry while another
   // module in the same cycle has a valid entry and liquidity target.
-  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned);
+  const apa = results.filter(item => item.status === "STRONG CANDIDATE" && item.topDownAligned && item.direction === item.topDownBias);
   const apaGroups = new Map();
   for (const item of apa) {
     const key = [item.symbol, item.cycle, item.direction].join("|");
@@ -497,7 +497,7 @@ function selectStrongResults(results, candleCache, liveQuotes = {}, quoteTimes =
     if (targetedOptions.length) candidates.push(targetedOptions[0]);
   }
 
-  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe === 5 && item.topDownAligned && item.retracementPOI?.status === "AT POI" &&
+  const smc = results.filter(item => item.status === "SETUP FOUND" && item.timeframe === 5 && item.topDownAligned && item.direction === item.topDownBias && item.retracementPOI?.status === "AT POI" &&
     results.some(stage => stage.symbol === item.symbol && stage.timeframe === 60 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned) &&
     results.some(stage => stage.symbol === item.symbol && stage.timeframe === 15 && stage.status === "SETUP FOUND" && stage.direction === item.direction && stage.topDownAligned));
   const groups = new Map();
@@ -1144,10 +1144,10 @@ export default function App() {
             {result.liquidityConfluence && <div className="resultMeta"><b>Liquidity confluence:</b> {result.liquidityConfluence}{result.liquidityTouches ? ` · ${result.liquidityTouches} touches` : ""}</div>}
             {result.invalidation !== undefined && <div className="resultMeta invalidationX"><b>✕ {result.invalidationLabel || "INVALIDATION X"}:</b> {result.invalidation}<small>{result.invalidationReason || "A completed candle crossing this structural level invalidates the setup."}</small></div>}
           </article>)}</div>}
-        {!!results.filter(item => item.timeframe && item.modelId).length && <div className="analysisLog">
-          <div className="resultHead"><b>MODEL-BY-MODEL ANALYSIS</b><small>{results.filter(item => item.timeframe && item.modelId).length} checks returned</small></div>
-          <p className="analysisHint">Every enabled model is shown, including WAIT results, so you can see exactly what the scanner checked and why a setup did not qualify.</p>
-          <div className="results">{results.filter(item => item.timeframe && item.modelId).map((item, index) => <article className="result analysisResult" key={item.symbol + "-" + item.timeframe + "-" + item.modelId + "-" + index}>
+        {!!results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).length && <div className="analysisLog">
+          <div className="resultHead"><b>MODEL CHECKS · DAILY-BIAS ALIGNED</b><small>{results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).length} checks returned</small></div>
+          <p className="analysisHint">Opposite-direction model candidates are excluded. These are diagnostic checks, not additional trade signals. Only the single final signal above can be acted on.</p>
+          <div className="results">{results.filter(item => item.timeframe && item.modelId && (!item.direction || item.direction === "WAIT" || item.direction === item.topDownBias)).map((item, index) => <article className="result analysisResult" key={item.symbol + "-" + item.timeframe + "-" + item.modelId + "-" + index}>
             <div className="resultHead"><b>{item.name || item.symbol} · {TF_LABEL[item.timeframe] || item.timeframeLabel}</b><strong className={item.status === "SETUP FOUND" ? "good" : "wait"}>{item.status}</strong></div>
             <small>{item.model || item.modelId} · {item.direction || "WAIT"}</small>
             <p>{item.reason || "No additional detail returned."}</p>
