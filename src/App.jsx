@@ -1144,7 +1144,7 @@ export default function App() {
         <div className="result">
           <b>Step 2 · Install the EA on your VPS</b>
           <p>Download the KYNTRA EA, open MetaEditor in MT5, copy it into MQL5/Experts, compile it, then attach it to a chart.</p>
-          <a className="downloadLink" href="https://raw.githubusercontent.com/ammakebi-hub/kyntra-ai/main/mt5/KYNTRA_MT5_Bridge_EA.mq5" target="_blank" rel="noreferrer">Download KYNTRA_MT5_Bridge_EA.mq5</a>
+          <a className="downloadLink" href="https://raw.githubusercontent.com/ammakebi-hub/pipnex-ai/main/mt5/Pipnex_MT5_Bridge_EA.mq5" target="_blank" rel="noreferrer">Download KYNTRA_MT5_Bridge_EA.mq5</a>
           <p>In MT5: Tools → Options → Expert Advisors → enable WebRequest and add:</p>
           <code>https://bqzrpsrnbtryjotzqshh.supabase.co</code>
           <p>Paste the token into the EA input <b>BridgeToken</b>. Keep <b>AllowExecution = false</b> until demo testing is complete.</p>
