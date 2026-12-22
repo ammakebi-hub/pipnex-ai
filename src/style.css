@@ -100,3 +100,13 @@ button:active{transform:scale(.985)}
 .analysisResult .resultHead strong{font-size:9px;white-space:nowrap}
 .analysisResult small{display:block;margin-top:5px;color:#9aabc0;font-size:10px}
 .analysisResult p{margin:7px 0 0;color:#c1cede;font-size:11px;line-height:1.5}
+
+/* Historical backtesting page */
+.backtestControls{align-items:flex-end;flex-wrap:wrap;gap:12px;margin:18px 0}
+.backtestControls label{flex:1;min-width:145px}
+.backtestControls select{width:100%;min-width:0}
+.backtestStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:16px 0}
+.backtestStats>div{display:flex;flex-direction:column;gap:7px;padding:13px;border:1px solid #263d58;border-radius:10px;background:#101e30}
+.backtestStats small{font:9px 'DM Mono';color:#8195ad}
+.backtestStats b{font:700 18px 'DM Mono';color:#bceaff;overflow-wrap:anywhere}
+@media(max-width:520px){.backtestStats{grid-template-columns:repeat(2,minmax(0,1fr))}.backtestStats b{font-size:16px}}
